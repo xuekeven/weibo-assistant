@@ -207,6 +207,8 @@ sudo systemctl restart weibo-assistant-server.service \
 | `GET /healthz` | 与 `/readyz` 相同的兼容入口 |
 | `GET /metrics` | Prometheus 指标 |
 | `GET /api/media/image` | 通过已登录微博会话代理聊天图片，HEIC 自动转换为 JPEG |
+| `GET /api/daily-digests` | 列出已有群聊日报图片的日期，按日期倒序 |
+| `GET /api/daily-digests/{date}/image` | 查看指定日期的群聊日报 PNG |
 | `GET /api/monitor/status` | monitor、登录态和最后消息状态 |
 | `POST /api/monitor/login-qr` | 重载 monitor 登录页并返回最新登录二维码 PNG；仅在登录失效时可用 |
 | `GET /api/groups` | 群聊列表 |
@@ -236,7 +238,7 @@ curl 'http://localhost:6001/api/messages?limit=50&includeRaw=false'
 python3 scripts/daily-digest.py --dry-run
 ```
 
-图片保存在 `/home/xuekai/repos/investment-journal/pictures/weibo-daily/`，摘要和防重发标记保存在 `~/.local/state/weibo-assistant/daily-digest/`。确认图片后安装用户定时器：
+图片保存在 `/home/xuekai/repos/weibo-assistant/pictures/weibo-daily/`，摘要和防重发标记保存在 `~/.local/state/weibo-assistant/daily-digest/`。确认图片后安装用户定时器：
 
 可在 `.env` 中设置 `DAILY_DIGEST_STYLE`，默认为双列浅色卡片 `cards`；也保留 `carbon`、`spectrum`、`polaris` 和旧版风格。更换后影响后续新生成的日报，不会改动已发送的图片；用 `python3 scripts/daily-digest.py --date YYYY-MM-DD --preview-styles` 可从已保存摘要生成预览，不发送企微。
 

@@ -317,6 +317,14 @@ export function getGroupMessageDays(groupId: number) {
   return request<{ days: string[] }>(`/api/groups/${groupId}/message-days`)
 }
 
+export function listDailyDigests() {
+  return request<{ dates: string[] }>('/api/daily-digests')
+}
+
+export function dailyDigestImageURL(date: string, version?: number) {
+  return `${API_BASE}/api/daily-digests/${encodeURIComponent(date)}/image${version ? `?v=${version}` : ''}`
+}
+
 export function resolveMessageMedia(id: number) {
   return request<{ messageId: number; queued: number }>(`/api/messages/${id}/resolve-media`, {
     method: 'POST'

@@ -34,6 +34,7 @@ type Server struct {
 	avatarClient   *http.Client
 	imageFetcher   func(context.Context, int, string, int64) ([]byte, string, error)
 	loginQRFetcher func(context.Context, int) ([]byte, error)
+	dailyDigestDir string
 }
 
 func NewServer(cfg config.Config, st *store.Store, notify *notifier.WeworkClient) *Server {
@@ -46,6 +47,7 @@ func NewServer(cfg config.Config, st *store.Store, notify *notifier.WeworkClient
 		avatarClient:   newAvatarHTTPClient(),
 		imageFetcher:   browser.FetchAuthenticatedImage,
 		loginQRFetcher: browser.RefreshLoginPageAndCaptureQRCode,
+		dailyDigestDir: "/home/xuekai/repos/weibo-assistant/pictures/weibo-daily",
 	}
 	s.routes()
 	return s
@@ -70,6 +72,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/config", s.handleAppConfig)
 	s.mux.HandleFunc("GET /api/media/avatar", s.handleAvatar)
 	s.mux.HandleFunc("GET /api/media/image", s.handleImage)
+	s.mux.HandleFunc("GET /api/daily-digests", s.handleListDailyDigests)
+	s.mux.HandleFunc("GET /api/daily-digests/{date}/image", s.handleDailyDigestImage)
 	s.mux.HandleFunc("GET /api/groups", s.handleListGroups)
 	s.mux.HandleFunc("GET /api/users", s.handleListUsers)
 	s.mux.HandleFunc("GET /api/messages", s.handleListMessages)

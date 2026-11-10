@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 TZ = ZoneInfo("Asia/Shanghai")
 STATE = Path.home() / ".local/state/weibo-assistant/daily-digest"
-IMAGE_DIR = Path("/home/xuekai/repos/investment-journal/pictures/weibo-daily")
+IMAGE_DIR = ROOT / "pictures/weibo-daily"
 PERSONAL_NEWS = re.compile(r"结婚|新婚|婚礼|领证|喜结连理")
 PUBLIC_CONTEXT = re.compile(r"政策|法规|经济|社会|统计|人口")
 FIXED_CATEGORIES = ("金融投资", "健康养生", "社会热点", "学习提升")
@@ -313,10 +313,10 @@ def render_png(day, group_name, count, digest, output, style="cards"):
             names = [name for name in FIXED_CATEGORIES if sections_by_name.get(name)] + extra_categories
             for index, name in enumerate(names):
                 entries = sections_by_name[name][:2]
-                cursor = 115
+                cursor = 77
                 for entry in entries:
                     cursor += label(scratch_cr, entry, 0, 0, 411, 19, "#000000", draw=False) + 10
-                height = max(178, cursor + 22)
+                height = max(140, cursor + 22)
                 column = index % 2
                 palette_index = (FIXED_CATEGORIES.index(name) if name in FIXED_CATEGORIES
                                  else 4 + extra_categories.index(name)) % 8
@@ -338,7 +338,10 @@ def render_png(day, group_name, count, digest, output, style="cards"):
             rectangle(cr, 0, 0, 1120, 168, "#4B2F86")
             rounded_rectangle(cr, 934, -110, 248, 248, 124, "#573995")
             label(cr, f"群聊日报 · {day.isoformat()}", 64, 35, 1000, 43, "#FFFFFF", True)
-            label(cr, f"{group_name}  ·  {count} 条消息精选", 64, 108, 1000, 20, "#DFD3FA")
+            range_end = day + timedelta(days=1)
+            label(cr, (f"{group_name}  ·  {count} 条消息精选  ·  消息时间从 "
+                       f"{day.isoformat()} 00:00 至 {range_end.isoformat()} 00:00前（北京时间）"),
+                  64, 108, 1000, 17, "#DFD3FA")
             backgrounds = ("#EFE8FA", "#E7F9F0", "#FFF0E5", "#E7F0FC",
                            "#FAE9F0", "#FCF9E3", "#E5F8F8", "#F1EEFA")
             accents = ("#704DAA", "#238768", "#B36B3F", "#4A73B0",
@@ -346,10 +349,10 @@ def render_png(day, group_name, count, digest, output, style="cards"):
             icons = ("¥", "+", "◎", "✦", "◇", "⌂", "○", "✧")
             for name, entries, x, y, height, palette_index in card_layout:
                 rounded_rectangle(cr, x, y, 484, height, 20, backgrounds[palette_index])
-                label(cr, icons[palette_index], x + 25, y + 22, 46, 24,
+                label(cr, icons[palette_index], x + 25, y + 25, 32, 24,
                       accents[palette_index], True)
-                label(cr, name, x + 25, y + 61, 432, 29, theme["ink"], True)
-                cursor = y + 115
+                label(cr, name, x + 64, y + 22, 392, 29, theme["ink"], True)
+                cursor = y + 77
                 for entry in entries:
                     rectangle(cr, x + 25, cursor + 9, 7, 7, accents[palette_index])
                     text_height = label(cr, entry, x + 43, cursor, 411, 19, theme["ink"])

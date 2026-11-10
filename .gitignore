@@ -7,6 +7,7 @@ logs/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+pictures/
 frontend/auto-imports.d.ts
 frontend/components.d.ts
 *.log

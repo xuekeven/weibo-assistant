@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ArrowDownOutlined, CalendarOutlined, ExportOutlined, HistoryOutlined, MenuOutlined, NotificationOutlined } from '@ant-design/icons-vue'
+import { ArrowDownOutlined, CalendarOutlined, ExportOutlined, FileImageOutlined, HistoryOutlined, MenuOutlined, NotificationOutlined } from '@ant-design/icons-vue'
 import { message as antMessage } from 'ant-design-vue'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import dayjs, { type Dayjs } from 'dayjs'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import GroupSidebar from './components/GroupSidebar.vue'
 import HistoryCalendarDialog from './components/HistoryCalendarDialog.vue'
+import DailyDigestDialog from './components/DailyDigestDialog.vue'
 import MessageFilters from './components/MessageFilters.vue'
 import MessageItem from './components/MessageItem.vue'
 import type { ManagementTab, MessageExportRequest, RuleForm } from './components/ManagementCenter.vue'
@@ -74,6 +75,7 @@ const selectedSenderIds = ref<string[]>([])
 const timeRange = ref('all')
 const customDate = ref('')
 const historyCalendarOpen = ref(false)
+const dailyDigestOpen = ref(false)
 const historyCalendarDays = ref<string[]>([])
 const historyDaysCache = new Map<number, string[]>()
 const historyDaysPending = new Map<number, Promise<string[]>>()
@@ -1487,6 +1489,7 @@ onUnmounted(() => {
         </div>
         <div class="head-actions">
           <a-button :disabled="!selectedGroup" @click="openHistoryCalendar"><CalendarOutlined />查看历史</a-button>
+          <a-button @click="dailyDigestOpen = true"><FileImageOutlined />每日总结</a-button>
           <a-button
             :loading="historySyncProgressing"
             :disabled="!selectedGroup || historySyncActive"
@@ -1618,6 +1621,12 @@ onUnmounted(() => {
       :days="historyCalendarDays"
       @close="closeHistoryCalendar"
       @select="selectHistoryCalendarDay"
+    />
+
+    <DailyDigestDialog
+      v-if="dailyDigestOpen"
+      @close="dailyDigestOpen = false"
+      @preview="previewImageURL = $event"
     />
 
     <ManagementCenter

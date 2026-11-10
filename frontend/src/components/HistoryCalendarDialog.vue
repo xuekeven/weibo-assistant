@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { CloseOutlined } from '@ant-design/icons-vue'
 
 const props = defineProps<{ days: string[] }>()
 const emit = defineEmits<{ close: []; select: [date: string] }>()
@@ -48,7 +49,10 @@ function scrollToSelectedMonth(open: boolean) {
 <template>
   <div class="history-calendar-backdrop" @click.self="emit('close')" @keydown.esc="emit('close')">
     <section class="history-calendar-dialog" role="dialog" aria-modal="true" aria-labelledby="history-calendar-title">
-      <h3 id="history-calendar-title">选择消息日期</h3>
+      <header class="history-calendar-header">
+        <h3 id="history-calendar-title">选择消息日期</h3>
+        <a-button type="text" class="history-calendar-close" aria-label="关闭" @click="emit('close')"><CloseOutlined /></a-button>
+      </header>
       <div class="history-calendar-selects">
         <a-select v-model:value="year" aria-label="年份" size="large" class="history-calendar-select" :options="yearOptions" :list-item-height="40" popup-class-name="filter-select-dropdown" @change="changeMonth" />
         <a-select v-model:value="month" aria-label="月份" size="large" class="history-calendar-select" :options="monthOptions" :virtual="false" :list-item-height="40" popup-class-name="filter-select-dropdown history-month-dropdown" @change="changeMonth" @dropdown-visible-change="scrollToSelectedMonth" />
