@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { CloseOutlined } from '@ant-design/icons-vue'
-import { dailyDigestImageURL, listDailyDigests } from '../api'
+import { message as antMessage } from 'ant-design-vue'
+import { dailyDigestImageURL, listDailyDigests, sendDailyDigest } from '../api'
 
 const emit = defineEmits<{ close: []; preview: [url: string] }>()
 const dates = ref<string[]>([])
@@ -9,6 +10,7 @@ const selectedDate = ref('')
 const loading = ref(true)
 const error = ref('')
 const imageFailed = ref(false)
+const sending = ref(false)
 const imageVersion = Date.now()
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 const availableDates = computed(() => new Set(dates.value))
@@ -52,6 +54,20 @@ function chooseDate(date: string) {
   if (!availableDates.value.has(date)) return
   selectedDate.value = date
   imageFailed.value = false
+}
+
+async function sendSelectedDigest() {
+  if (!selectedDate.value || sending.value) return
+  const date = selectedDate.value
+  sending.value = true
+  try {
+    await sendDailyDigest(date)
+    antMessage.success(`${date} 日报已发送到企微`)
+  } catch (cause) {
+    antMessage.error(cause instanceof Error ? cause.message : '企微发送失败')
+  } finally {
+    sending.value = false
+  }
 }
 
 async function loadOlderMonths(event: Event) {
@@ -106,7 +122,10 @@ async function loadOlderMonths(event: Event) {
         <div class="daily-digest-viewer">
           <div v-if="!selectedDate" class="daily-digest-empty">暂无日报图片</div>
           <template v-else>
-            <div class="daily-digest-viewer-title">{{ selectedDate }} 群聊日报</div>
+            <div class="daily-digest-viewer-toolbar">
+              <div class="daily-digest-viewer-title">{{ selectedDate }} 群聊日报</div>
+              <a-button type="primary" :loading="sending" :disabled="sending" @click="sendSelectedDigest">企微发送</a-button>
+            </div>
             <div v-if="imageFailed" class="daily-digest-empty daily-digest-error" role="alert">图片加载失败，请重新选择日期。</div>
             <button v-else type="button" class="daily-digest-image-button" aria-label="查看大图" @click="emit('preview', dailyDigestImageURL(selectedDate, imageVersion))">
               <img :key="selectedDate" :src="dailyDigestImageURL(selectedDate, imageVersion)" :alt="`${selectedDate} 群聊日报`" @error="imageFailed = true" />

@@ -209,6 +209,7 @@ sudo systemctl restart weibo-assistant-server.service \
 | `GET /api/media/image` | 通过已登录微博会话代理聊天图片，HEIC 自动转换为 JPEG |
 | `GET /api/daily-digests` | 列出已有群聊日报图片的日期，按日期倒序 |
 | `GET /api/daily-digests/{date}/image` | 查看指定日期的群聊日报 PNG |
+| `POST /api/daily-digests/{date}/send` | 将指定日报图片发送至配置的企微个人接收人 |
 | `GET /api/monitor/status` | monitor、登录态和最后消息状态 |
 | `POST /api/monitor/login-qr` | 重载 monitor 登录页并返回最新登录二维码 PNG；仅在登录失效时可用 |
 | `GET /api/groups` | 群聊列表 |

@@ -103,7 +103,7 @@ func Load(envPath string) (Config, error) {
 		TargetGroupID:            getString("TARGET_GROUP_ID", ""),
 		TargetSenderName:         getString("TARGET_SENDER_NAME", ""),
 		TargetSenderID:           getString("TARGET_SENDER_ID", ""),
-		WeworkRelayURL:           strings.TrimRight(getString("WEWORK_RELAY_URL", "http://aliserver.tailed5977.ts.net:5001"), "/"),
+		WeworkRelayURL:           strings.TrimRight(getString("WEWORK_RELAY_URL", "http://txserver.tailed5977.ts.net:5001"), "/"),
 		WeworkRelayAPIKey:        getString("WEWORK_RELAY_API_KEY", ""),
 		WeworkRelayApp:           getString("WEWORK_RELAY_APP", ""),
 		WeworkRelayToUser:        getString("WEWORK_RELAY_TOUSER", ""),

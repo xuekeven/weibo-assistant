@@ -1657,8 +1657,14 @@ button:disabled {
   text-align: center;
 }
 
-.daily-digest-viewer-title {
+.daily-digest-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   margin-bottom: 12px;
+}
+
+.daily-digest-viewer-title {
   color: #52616d;
   font-size: 14px;
   text-align: left;

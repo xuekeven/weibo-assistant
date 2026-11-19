@@ -183,9 +183,9 @@ type ListResponse<T> = {
   items: T[] | null
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 8000): Promise<T> {
   const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 8000)
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       ...init,
@@ -319,6 +319,13 @@ export function getGroupMessageDays(groupId: number) {
 
 export function listDailyDigests() {
   return request<{ dates: string[] }>('/api/daily-digests')
+}
+
+export function sendDailyDigest(date: string) {
+  return request<{ status: string }>(`/api/daily-digests/${encodeURIComponent(date)}/send`, {
+    method: 'POST',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  }, 100_000)
 }
 
 export function dailyDigestImageURL(date: string, version?: number) {

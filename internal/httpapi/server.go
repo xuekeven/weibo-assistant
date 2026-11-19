@@ -74,6 +74,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/media/image", s.handleImage)
 	s.mux.HandleFunc("GET /api/daily-digests", s.handleListDailyDigests)
 	s.mux.HandleFunc("GET /api/daily-digests/{date}/image", s.handleDailyDigestImage)
+	s.mux.HandleFunc("POST /api/daily-digests/{date}/send", s.handleSendDailyDigest)
 	s.mux.HandleFunc("GET /api/groups", s.handleListGroups)
 	s.mux.HandleFunc("GET /api/users", s.handleListUsers)
 	s.mux.HandleFunc("GET /api/messages", s.handleListMessages)
@@ -310,7 +311,7 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 		if s.isAllowedOrigin(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition, X-Request-ID")
 		}
