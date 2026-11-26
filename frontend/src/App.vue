@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowDownOutlined, CalendarOutlined, ExportOutlined, FileImageOutlined, HistoryOutlined, MenuOutlined, NotificationOutlined } from '@ant-design/icons-vue'
-import { message as antMessage } from 'ant-design-vue'
+import { ArrowDownOutlined, CalendarOutlined, DownOutlined, ExportOutlined, FileImageOutlined, HistoryOutlined, MenuOutlined, NotificationOutlined, UpOutlined } from '@ant-design/icons-vue'
+import { message as antMessage, theme as designTheme } from 'ant-design-vue'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import dayjs, { type Dayjs } from 'dayjs'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -10,6 +10,7 @@ import DailyDigestDialog from './components/DailyDigestDialog.vue'
 import MessageFilters from './components/MessageFilters.vue'
 import MessageItem from './components/MessageItem.vue'
 import type { ManagementTab, MessageExportRequest, RuleForm } from './components/ManagementCenter.vue'
+import { useTheme } from './composables/useTheme'
 import { useRealtimeConnection } from './composables/useRealtimeConnection'
 import { formatTime } from './utils/presentation'
 import { shouldAdvanceGroupPreview } from './utils/groupPreview'
@@ -108,6 +109,7 @@ const exportingMessages = ref(false)
 const exportError = ref('')
 const monitorExpanded = ref(true)
 const mobileSidebarOpen = ref(false)
+const mobileHeaderExpanded = ref(true)
 const sidebarWidth = ref(280)
 const unreadByGroup = ref<Record<number, number>>({})
 const newMessageCount = ref(0)
@@ -128,13 +130,20 @@ const detailRequests = createLatestRequestGate()
 const locateMessageRequests = createLatestRequestGate()
 const historyDayRequests = createLatestRequestGate()
 const historyCalendarRequests = createLatestRequestGate()
-const antTheme = {
+const { themePreference, isDark } = useTheme()
+const themeOptions = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色模式' },
+  { value: 'dark', label: '深色模式' }
+]
+const antTheme = computed(() => ({
+  algorithm: isDark.value ? designTheme.darkAlgorithm : designTheme.defaultAlgorithm,
   token: {
-    colorPrimary: '#17785d',
+    colorPrimary: isDark.value ? '#58b995' : '#17785d',
     borderRadius: 7,
     fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
   }
-}
+}))
 
 const timeRangeOptions = [
   { value: 'all', label: '全部时间' },
@@ -1470,7 +1479,7 @@ onUnmounted(() => {
       @resize="startSidebarResize"
     />
 
-    <section class="chat-pane">
+    <section class="chat-pane" :class="{ 'mobile-header-collapsed': !mobileHeaderExpanded }">
       <header class="chat-head">
         <div>
           <a-button class="mobile-menu-button" aria-label="打开群聊列表" @click="openMobileSidebar"><MenuOutlined /></a-button>
@@ -1486,17 +1495,24 @@ onUnmounted(() => {
             <ExportOutlined aria-hidden="true" />
           </a>
           <h2 v-else>{{ selectedGroup?.name || '消息流' }}</h2>
+          <a-button class="mobile-header-toggle" :aria-label="mobileHeaderExpanded ? '收起顶部工具栏' : '展开顶部工具栏'" :aria-expanded="mobileHeaderExpanded" @click="mobileHeaderExpanded = !mobileHeaderExpanded">
+            <UpOutlined v-if="mobileHeaderExpanded" /><DownOutlined v-else />
+          </a-button>
         </div>
         <div class="head-actions">
-          <a-button :disabled="!selectedGroup" @click="openHistoryCalendar"><CalendarOutlined />查看历史</a-button>
-          <a-button @click="dailyDigestOpen = true"><FileImageOutlined />每日总结</a-button>
+          <a-select v-model:value="themePreference" class="theme-select" aria-label="外观主题"
+            :options="themeOptions" popup-class-name="filter-select-dropdown" />
+          <a-button :disabled="!selectedGroup" aria-label="查看历史" title="查看历史" @click="openHistoryCalendar"><CalendarOutlined />查看历史</a-button>
+          <a-button aria-label="每日总结" title="每日总结" @click="dailyDigestOpen = true"><FileImageOutlined />每日总结</a-button>
           <a-button
             :loading="historySyncProgressing"
             :disabled="!selectedGroup || historySyncActive"
+            aria-label="消息回溯"
+            title="消息回溯"
             @click="openHistoryDialog"
           ><HistoryOutlined />{{ historySyncActive ? (historySyncProgressing ? '回溯中' : '回溯暂停') : '消息回溯' }}</a-button>
           <a-badge :count="actionableNotificationCount" :overflow-count="99">
-            <a-button @click="toggleManagementCenter"><NotificationOutlined />管理中心</a-button>
+            <a-button aria-label="管理中心" title="管理中心" @click="toggleManagementCenter"><NotificationOutlined />管理中心</a-button>
           </a-badge>
         </div>
       </header>

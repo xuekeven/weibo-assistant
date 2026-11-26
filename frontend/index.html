@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%weibo.svg" />
+    <script>
+      // Resolve before the first paint so dark-mode visits do not flash white.
+      (() => {
+        let theme = 'system';
+        try { theme = localStorage.getItem('weibo-assistant-theme') || 'system'; } catch {}
+        document.documentElement.dataset.theme = theme === 'dark' ||
+          (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          ? 'dark' : 'light';
+      })();
+    </script>
     <title>微博助手</title>
   </head>
   <body>

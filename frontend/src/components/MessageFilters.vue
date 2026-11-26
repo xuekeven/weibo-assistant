@@ -52,7 +52,7 @@ function confirmCustomDate() {
 
 <template>
   <form class="filters" @submit.prevent="$emit('apply')">
-    <label class="filter-field keyword-field"><span>关键词</span><a-input v-model:value="query" size="large" placeholder="模糊搜索消息正文" class="message-search-input"><template #prefix><SearchOutlined /></template></a-input></label>
+    <label class="filter-field keyword-field"><span>关键词</span><a-input v-model:value="query" size="large" placeholder="搜索消息内容" class="message-search-input"><template #prefix><SearchOutlined /></template></a-input></label>
     <label class="filter-field sender-field">
       <span>发送人</span>
       <a-select
