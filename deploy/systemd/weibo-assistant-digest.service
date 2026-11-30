@@ -1,5 +1,5 @@
 [Unit]
-Description=Summarize yesterday's Weibo group chat with Codex and send a WeCom image
+Description=Summarize yesterday's Weibo group chat with Codex and send WeCom text
 Wants=network-online.target
 After=network-online.target
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize yesterday's group chat with Codex CLI and send a PNG via WeCom."""
+"""Summarize yesterday's group chat and send the digest as WeCom text."""
 
 import argparse
 import ctypes
@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TZ = ZoneInfo("Asia/Shanghai")
 STATE = Path.home() / ".local/state/weibo-assistant/daily-digest"
 IMAGE_DIR = ROOT / "pictures/weibo-daily"
+TEMPLATE_START = date(2026, 12, 1)
 PERSONAL_NEWS = re.compile(r"结婚|新婚|婚礼|领证|喜结连理")
 PUBLIC_CONTEXT = re.compile(r"政策|法规|经济|社会|统计|人口")
 FIXED_CATEGORIES = ("金融投资", "健康养生", "社会热点", "学习提升")
@@ -109,8 +110,8 @@ def json_get(url):
         return json.load(response)
 
 
-def previous_day(now):
-    return now.astimezone(TZ).date() - timedelta(days=1)
+def report_day(now):
+    return now.astimezone(TZ).date()
 
 
 def fetch_messages(config, day):
@@ -182,14 +183,18 @@ def codex_summary(payload, instruction, workdir):
 def summarize(messages, workdir):
     if not messages:
         return {"headline": "昨日群聊暂无消息", "items": []}
-    batches = chunks(messages)
-    if len(batches) == 1:
-        digest = codex_summary(batches[0], "整理完整的昨日群聊日报。", workdir)
-    else:
-        partial = [codex_summary(batch, "提取这一段消息中的重点，留待合并日报。", workdir)
-                   for batch in batches]
-        digest = codex_summary(partial, "合并各段摘要，去重并形成最终日报。", workdir)
-    return validate_digest(digest, messages)
+    for attempt in range(2):
+        batches = chunks(messages)
+        if len(batches) == 1:
+            digest = codex_summary(batches[0], "整理完整的昨日群聊日报。", workdir)
+        else:
+            partial = [codex_summary(batch, "提取这一段消息中的重点，留待合并日报。", workdir)
+                       for batch in batches]
+            digest = codex_summary(partial, "合并各段摘要，去重并形成最终日报。", workdir)
+        validated = validate_digest(digest, messages)
+        if validated["items"] or len(messages) < 50:
+            return validated
+    raise RuntimeError("Codex returned an empty digest for an active group; refusing to send it")
 
 
 def validate_digest(digest, messages):
@@ -338,9 +343,9 @@ def render_png(day, group_name, count, digest, output, style="cards"):
             rectangle(cr, 0, 0, 1120, 168, "#4B2F86")
             rounded_rectangle(cr, 934, -110, 248, 248, 124, "#573995")
             label(cr, f"群聊日报 · {day.isoformat()}", 64, 35, 1000, 43, "#FFFFFF", True)
-            range_end = day + timedelta(days=1)
+            source_day = day - timedelta(days=1)
             label(cr, (f"{group_name}  ·  {count} 条消息精选  ·  消息时间从 "
-                       f"{day.isoformat()} 00:00 至 {range_end.isoformat()} 00:00前（北京时间）"),
+                       f"{source_day.isoformat()} 00:00 至 {day.isoformat()} 00:00前（北京时间）"),
                   64, 108, 1000, 17, "#DFD3FA")
             backgrounds = ("#EFE8FA", "#E7F9F0", "#FFF0E5", "#E7F0FC",
                            "#FAE9F0", "#FCF9E3", "#E5F8F8", "#F1EEFA")
@@ -491,55 +496,102 @@ def render_png(day, group_name, count, digest, output, style="cards"):
         cairo.cairo_surface_destroy(surface)
 
 
-def send_image(config, day, image):
+def format_text_messages(day, group, count, digest, max_bytes=1800):
+    source_day = day - timedelta(days=1)
+    title = (f"群聊日报 · {day.isoformat()}\n"
+             f"{group} · {count} 条消息精选\n"
+             f"消息时间从 {source_day.isoformat()} 00:00 至 {day.isoformat()} 00:00前（北京时间）")
+    footer = "\n\n依据群聊消息整理 · 投资和健康内容请自行核实"
+    parts, lines = [], []
+    current_category = None
+    for item in digest["items"]:
+        category = item["category"]
+        line = f"• {item['text']}"
+        addition = (["", f"【{category}】"] if lines and category != current_category else
+                    [f"【{category}】"] if category != current_category else []) + [line]
+        candidate = "\n".join([title, "", *lines, *addition]) + footer
+        if lines and len(candidate.encode("utf-8")) > max_bytes - 18:
+            parts.append(lines)
+            lines = [f"【{category}】", line]
+        else:
+            lines.extend(addition)
+        current_category = category
+    if not lines:
+        lines = ["昨日没有值得归纳的话题。"]
+    parts.append(lines)
+    result = []
+    for index, part in enumerate(parts, 1):
+        heading = title + (f"（{index}/{len(parts)}）" if len(parts) > 1 else "")
+        content = "\n".join([heading, "", *part]) + footer
+        if len(content.encode("utf-8")) > max_bytes:
+            raise ValueError("daily digest text exceeds WeCom message size")
+        result.append(content)
+    return result
+
+
+def build_view(day, group, count, digest):
+    categories = [name for name in FIXED_CATEGORIES if any(item["category"] == name for item in digest["items"])]
+    for item in digest["items"]:
+        if item["category"] not in categories:
+            categories.append(item["category"])
+    return {"date": day.isoformat(), "sourceDate": (day - timedelta(days=1)).isoformat(),
+            "group": group, "messageCount": count,
+            "sections": [{"category": name,
+                          "items": [item["text"] for item in digest["items"] if item["category"] == name]}
+                         for name in categories]}
+
+
+def send_text(config, day, messages):
     url = config["WEWORK_RELAY_URL"].rstrip("/") + "/wework/send/message"
-    boundary = "weibo-digest-boundary"
-    fields = [("app", config.get("WEWORK_RELAY_APP", "")),
-              ("touser", config["WEWORK_RELAY_TOUSER"])]
-    body = bytearray()
-    for key, value in fields:
-        body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n".encode())
-    body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"media\"; filename=\"daily-digest-{day.isoformat()}.png\"\r\nContent-Type: image/png\r\n\r\n".encode())
-    body.extend(image.read_bytes())
-    body.extend(f"\r\n--{boundary}--\r\n".encode())
-    headers = {"Authorization": "Bearer " + config["WEWORK_RELAY_API_KEY"],
-               "Content-Type": "multipart/form-data; boundary=" + boundary,
-               "Idempotency-Key": "weibo-digest-" + day.isoformat()}
-    for attempt in range(3):
-        try:
-            req = request.Request(url, data=bytes(body), headers=headers, method="POST")
-            with request.urlopen(req, timeout=60) as response:
-                result = json.load(response)
-            if result.get("errcode") != 0:
-                raise RuntimeError("WeCom relay rejected digest: " + str(result.get("errmsg")))
-            return
-        except Exception:
-            if attempt == 2:
-                raise
-            time.sleep(5 * (attempt + 1))
+    for index, content in enumerate(messages, 1):
+        payload = {"content": content, "app": config.get("WEWORK_RELAY_APP", ""),
+                   "touser": config["WEWORK_RELAY_TOUSER"]}
+        headers = {"Authorization": "Bearer " + config["WEWORK_RELAY_API_KEY"],
+                   "Content-Type": "application/json",
+                   "Idempotency-Key": f"weibo-digest-text-{day.isoformat()}-{index}"}
+        for attempt in range(3):
+            try:
+                req = request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                      headers=headers, method="POST")
+                with request.urlopen(req, timeout=60) as response:
+                    result = json.load(response)
+                if result.get("errcode") != 0:
+                    raise RuntimeError("WeCom relay rejected digest: " + str(result.get("errmsg")))
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(5 * (attempt + 1))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--date", type=date.fromisoformat, help="Beijing date to summarize; defaults to yesterday")
-    parser.add_argument("--dry-run", action="store_true", help="Create the PNG without sending it")
+    parser.add_argument("--date", type=date.fromisoformat, help="Beijing report date; summarizes the preceding day; defaults to today")
+    parser.add_argument("--dry-run", action="store_true", help="Create the preview and print the WeCom text without sending")
     parser.add_argument("--preview-styles", action="store_true", help="Render all style previews from a saved summary; do not send")
     args = parser.parse_args()
-    day = args.date or previous_day(datetime.now(TZ))
+    day = args.date or report_day(datetime.now(TZ))
+    source_day = day - timedelta(days=1)
     config = load_config()
     style = config.get("DAILY_DIGEST_STYLE", "cards") or "cards"
     if style not in STYLES:
         raise ValueError(f"DAILY_DIGEST_STYLE must be one of: {', '.join(STYLES)}")
-    if not args.dry_run and not args.preview_styles and not all(config.get(key) for key in
-                                    ("WEWORK_RELAY_URL", "WEWORK_RELAY_API_KEY", "WEWORK_RELAY_TOUSER")):
+    if not args.dry_run and not args.preview_styles and (
+            not all(config.get(key) for key in
+                    ("WEWORK_RELAY_URL", "WEWORK_RELAY_API_KEY", "WEWORK_RELAY_TOUSER"))
+            or "@all" in config["WEWORK_RELAY_TOUSER"].lower()):
         raise RuntimeError("WeCom personal recipient and relay configuration are required")
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(STATE, 0o700)
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     image = IMAGE_DIR / f"weibo-digest-{day.isoformat()}.png"
+    view_file = IMAGE_DIR / f"weibo-digest-{day.isoformat()}.json"
+    text_file = IMAGE_DIR / f"weibo-digest-{day.isoformat()}.txt"
     summary_file = STATE / f"{day.isoformat()}.json"
     sent_marker = STATE / f"{day.isoformat()}.sent"
     if args.preview_styles:
+        if day >= TEMPLATE_START:
+            raise ValueError("Image style previews are only available for reports before 2026-12-01")
         saved = json.loads(summary_file.read_text(encoding="utf-8"))
         previews = IMAGE_DIR / "previews"
         previews.mkdir(parents=True, exist_ok=True)
@@ -551,25 +603,44 @@ def main():
     if sent_marker.exists() and not args.dry_run:
         print(f"{day}: digest already sent")
         return
-    group_name, messages = fetch_messages(config, day)
+    group_name, messages = fetch_messages(config, source_day)
     with tempfile.TemporaryDirectory(prefix="weibo-digest-") as temp:
         workdir = Path(temp)
         saved = json.loads(summary_file.read_text(encoding="utf-8")) if summary_file.exists() else None
-        if args.dry_run or not image.exists() or saved is None or saved.get("schemaVersion") != 4:
-            if saved is not None and saved.get("schemaVersion") == 4:
-                digest = validate_digest(saved["digest"], messages)
-            else:
+        cached = (saved is not None and saved.get("schemaVersion") == 5
+                  and saved.get("sourceDate") == source_day.isoformat()
+                  and saved.get("messageCount") == len(messages)
+                  and saved.get("lastMessageId") == (messages[-1]["id"] if messages else None)
+                  and (len(messages) < 50 or bool(saved.get("digest", {}).get("items"))))
+        digest = validate_digest(saved["digest"], messages) if cached else None
+        if args.dry_run or digest is None or (day < TEMPLATE_START and not image.exists()):
+            if digest is None:
                 digest = summarize(messages, workdir)
-                summary_file.write_text(json.dumps({"schemaVersion": 4, "date": day.isoformat(), "group": group_name,
-                                                    "messageCount": len(messages), "digest": digest},
+                summary_file.write_text(json.dumps({"schemaVersion": 5, "date": day.isoformat(),
+                                                    "sourceDate": source_day.isoformat(), "group": group_name,
+                                                    "messageCount": len(messages),
+                                                    "lastMessageId": messages[-1]["id"] if messages else None,
+                                                    "digest": digest},
                                                    ensure_ascii=False, indent=2), encoding="utf-8")
-            pending = workdir / "digest.png"
-            render_png(day, group_name, len(messages), digest, pending, style)
-            pending.replace(image)
+            if day < TEMPLATE_START:
+                pending = workdir / "digest.png"
+                render_png(day, group_name, len(messages), digest, pending, style)
+                pending.replace(image)
+        text_messages = format_text_messages(day, group_name, len(messages), digest)
+        pending_text = workdir / "digest.txt"
+        pending_text.write_text("\n\f\n".join(text_messages), encoding="utf-8")
+        pending_text.replace(text_file)
+        if day >= TEMPLATE_START:
+            pending_view = workdir / "digest.json"
+            pending_view.write_text(json.dumps(build_view(day, group_name, len(messages), digest),
+                                               ensure_ascii=False, indent=2), encoding="utf-8")
+            pending_view.replace(view_file)
     if args.dry_run:
-        print(f"{day}: {len(messages)} messages; preview: {image}")
+        print(f"{day}: {len(messages)} messages; preview: {view_file if day >= TEMPLATE_START else image}")
+        for content in text_messages:
+            print("\n" + content + "\n")
         return
-    send_image(config, day, image)
+    send_text(config, day, text_messages)
     sent_marker.write_text(datetime.now(TZ).isoformat() + "\n", encoding="utf-8")
     print(f"{day}: {len(messages)} messages; digest sent to personal WeCom recipient")
 

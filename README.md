@@ -24,7 +24,7 @@
 - 企业微信通知通过 outbox 异步投递，支持失败重试和状态记录。
 - 消息列表、实时更新、通知管理、每日消息统计和 CSV/JSON/Markdown 导出。
 - 健康检查、Prometheus 指标、结构化日志和 systemd 常驻部署。
-- 可选的 Codex CLI 每日群聊摘要：北京时间 08:00 汇总前一天消息，生成 PNG 并通过企微中转发送给指定成员。
+- 可选的 Codex CLI 每日群聊摘要：北京时间 08:00 汇总前一天消息；2026-12-01 起网页显示文字卡片，企微发送文字，较早日报保留图片。
 
 ## 运行架构
 
@@ -207,9 +207,10 @@ sudo systemctl restart weibo-assistant-server.service \
 | `GET /healthz` | 与 `/readyz` 相同的兼容入口 |
 | `GET /metrics` | Prometheus 指标 |
 | `GET /api/media/image` | 通过已登录微博会话代理聊天图片，HEIC 自动转换为 JPEG |
-| `GET /api/daily-digests` | 列出已有群聊日报图片的日期，按日期倒序 |
-| `GET /api/daily-digests/{date}/image` | 查看指定日期的群聊日报 PNG |
-| `POST /api/daily-digests/{date}/send` | 将指定日报图片发送至配置的企微个人接收人 |
+| `GET /api/daily-digests` | 列出已有群聊日报的日期，按日期倒序 |
+| `GET /api/daily-digests/{date}` | 查看 2026-12-01 起的结构化日报，供网页渲染文字卡片 |
+| `GET /api/daily-digests/{date}/image` | 查看 2026-11-30 及更早的日报 PNG |
+| `POST /api/daily-digests/{date}/send` | 2026-12-01 起发送文字；更早日期手动发送原有图片 |
 | `GET /api/monitor/status` | monitor、登录态和最后消息状态 |
 | `POST /api/monitor/login-qr` | 重载 monitor 登录页并返回最新登录二维码 PNG；仅在登录失效时可用 |
 | `GET /api/groups` | 群聊列表 |
@@ -229,7 +230,7 @@ curl 'http://localhost:6001/api/messages?limit=50&includeRaw=false'
 
 ## 每日群聊摘要
 
-`scripts/daily-digest.py` 从本地 `server` 的完整消息导出接口读取目标群前一天（北京时间 00:00–24:00）的消息，使用 `codex exec` 归纳话题。金融投资、健康养生、社会热点、学习提升使用固定栏目名称，有内容时展示；其他栏目按当天内容灵活增加。没有实质讨论的栏目不展示，卡片高度随内容调整，不编造内容。普通结婚通知和祝福不进入日报。图片通过现有 `WEWORK_RELAY_*` 配置发送给 `WEWORK_RELAY_TOUSER`；此字段必须明确设置，脚本不会向全员发送。
+`scripts/daily-digest.py` 从本地 `server` 的完整消息导出接口读取目标群前一天（北京时间 00:00–24:00）的消息，使用 `codex exec` 归纳话题。日报日期是生成和发送的日期，例如 12 月 1 日日报对应 11 月 30 日 00:00 至 12 月 1 日 00:00 前的消息；`--date` 也指定日报日期。金融投资、健康养生、社会热点、学习提升使用固定栏目名称，有内容时展示；其他栏目按当天内容灵活增加。没有实质讨论的栏目不展示，不编造内容。普通结婚通知和祝福不进入日报。2026-12-01 起只生成结构化 JSON 和企微文字稿，网页用 HTML/CSS 卡片展示，不生成日报 PNG。文字摘要通过现有 `WEWORK_RELAY_*` 配置发送给 `WEWORK_RELAY_TOUSER`；此字段必须明确设置，脚本不会向全员发送。2026-11-30 及更早的日报仍以 PNG 显示，网页手动发送时仍发送图片。
 
 如果本机 Codex 需要 HTTP 代理，在 `~/.config/weibo-assistant/digest-network.env` 中设置 `http_proxy`、`https_proxy`、`all_proxy` 和 `no_proxy`；该文件由 systemd 用户服务读取，权限应为 `600`。代理应在机器启动后持续可用。
 
@@ -239,9 +240,9 @@ curl 'http://localhost:6001/api/messages?limit=50&includeRaw=false'
 python3 scripts/daily-digest.py --dry-run
 ```
 
-图片保存在 `/home/xuekai/repos/weibo-assistant/pictures/weibo-daily/`，摘要和防重发标记保存在 `~/.local/state/weibo-assistant/daily-digest/`。确认图片后安装用户定时器：
+网页日报数据和企微文字稿保存在 `/home/xuekai/repos/weibo-assistant/pictures/weibo-daily/`，摘要和防重发标记保存在 `~/.local/state/weibo-assistant/daily-digest/`。确认 `--dry-run` 打印的文字后安装用户定时器：
 
-可在 `.env` 中设置 `DAILY_DIGEST_STYLE`，默认为双列浅色卡片 `cards`；也保留 `carbon`、`spectrum`、`polaris` 和旧版风格。更换后影响后续新生成的日报，不会改动已发送的图片；用 `python3 scripts/daily-digest.py --date YYYY-MM-DD --preview-styles` 可从已保存摘要生成预览，不发送企微。
+2026-11-30 及更早的图片日报可在 `.env` 中设置 `DAILY_DIGEST_STYLE`，用 `python3 scripts/daily-digest.py --date YYYY-MM-DD --preview-styles` 从已保存摘要生成图片风格预览；12 月 1 日起网页文字卡片不使用该图片样式设置。
 
 ```bash
 install -Dm644 deploy/systemd/weibo-assistant-digest.service ~/.config/systemd/user/weibo-assistant-digest.service
@@ -253,4 +254,4 @@ systemctl --user enable --now weibo-assistant-digest.timer
 systemctl --user list-timers weibo-assistant-digest.timer
 ```
 
-同一天重复运行时，已成功发送的日报不会重发；中转服务也使用固定的每日幂等键。检查执行日志：`journalctl --user -u weibo-assistant-digest.service -n 100`。
+同一天重复运行时，已成功发送的日报不会重发；中转服务对每日每段文字使用固定的幂等键。检查执行日志：`journalctl --user -u weibo-assistant-digest.service -n 100`。

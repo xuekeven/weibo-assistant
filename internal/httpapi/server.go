@@ -74,6 +74,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/media/image", s.handleImage)
 	s.mux.HandleFunc("GET /api/daily-digests", s.handleListDailyDigests)
 	s.mux.HandleFunc("GET /api/daily-digests/{date}/image", s.handleDailyDigestImage)
+	s.mux.HandleFunc("GET /api/daily-digests/{date}", s.handleDailyDigestView)
 	s.mux.HandleFunc("POST /api/daily-digests/{date}/send", s.handleSendDailyDigest)
 	s.mux.HandleFunc("GET /api/groups", s.handleListGroups)
 	s.mux.HandleFunc("GET /api/users", s.handleListUsers)

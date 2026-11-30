@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { CloseOutlined } from '@ant-design/icons-vue'
 import { message as antMessage } from 'ant-design-vue'
-import { dailyDigestImageURL, listDailyDigests, sendDailyDigest } from '../api'
+import { dailyDigestImageURL, getDailyDigest, listDailyDigests, sendDailyDigest, type DailyDigestView } from '../api'
 
 const emit = defineEmits<{ close: []; preview: [url: string] }>()
 const dates = ref<string[]>([])
@@ -10,10 +10,16 @@ const selectedDate = ref('')
 const loading = ref(true)
 const error = ref('')
 const imageFailed = ref(false)
+const view = ref<DailyDigestView | null>(null)
+const viewLoading = ref(false)
+const viewError = ref('')
 const sending = ref(false)
 const imageVersion = Date.now()
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 const availableDates = computed(() => new Set(dates.value))
+const templateDate = computed(() => selectedDate.value >= '2026-12-01')
+const leftSections = computed(() => view.value?.sections.filter((_, index) => index % 2 === 0) || [])
+const rightSections = computed(() => view.value?.sections.filter((_, index) => index % 2 === 1) || [])
 const monthCount = ref(6)
 const calendarRef = ref<HTMLElement | null>(null)
 let loadingOlderMonths = false
@@ -40,7 +46,7 @@ onMounted(async () => {
   try {
     const result = await listDailyDigests()
     dates.value = result.dates || []
-    selectedDate.value = dates.value[0] || ''
+    if (dates.value[0]) chooseDate(dates.value[0])
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '获取日报失败'
   } finally {
@@ -54,6 +60,25 @@ function chooseDate(date: string) {
   if (!availableDates.value.has(date)) return
   selectedDate.value = date
   imageFailed.value = false
+  view.value = null
+  viewError.value = ''
+  if (date >= '2026-12-01') void loadView(date)
+}
+
+async function loadView(date: string) {
+  viewLoading.value = true
+  try {
+    const result = await getDailyDigest(date)
+    if (selectedDate.value === date) view.value = result
+  } catch (cause) {
+    if (selectedDate.value === date) viewError.value = cause instanceof Error ? cause.message : '获取日报失败'
+  } finally {
+    if (selectedDate.value === date) viewLoading.value = false
+  }
+}
+
+function categoryIcon(category: string) {
+  return ({ 金融投资: '¥', 健康养生: '+', 社会热点: '◎', 学习提升: '✦', 科技应用: '◇', 消费生活: '⌂' } as Record<string, string>)[category] || '○'
 }
 
 async function sendSelectedDigest() {
@@ -89,7 +114,7 @@ async function loadOlderMonths(event: Event) {
       <header class="daily-digest-header">
         <div>
           <h3 id="daily-digest-title">每日总结</h3>
-          <p>选择日期查看群聊日报图片</p>
+          <p>选择日期查看群聊日报</p>
         </div>
         <a-button type="text" class="daily-digest-close" aria-label="关闭" @click="emit('close')"><CloseOutlined /></a-button>
       </header>
@@ -120,17 +145,41 @@ async function loadOlderMonths(event: Event) {
           </section>
         </nav>
         <div class="daily-digest-viewer">
-          <div v-if="!selectedDate" class="daily-digest-empty">暂无日报图片</div>
+          <div v-if="!selectedDate" class="daily-digest-empty">暂无群聊日报</div>
           <template v-else>
             <div class="daily-digest-viewer-toolbar">
               <div class="daily-digest-viewer-title">{{ selectedDate }} 群聊日报</div>
-              <a-button type="primary" :loading="sending" :disabled="sending" @click="sendSelectedDigest">企微发送</a-button>
+              <a-button type="primary" :loading="sending" :disabled="sending" @click="sendSelectedDigest">{{ templateDate ? '企微发送文字' : '企微发送图片' }}</a-button>
             </div>
-            <div v-if="imageFailed" class="daily-digest-empty daily-digest-error" role="alert">图片加载失败，请重新选择日期。</div>
-            <button v-else type="button" class="daily-digest-image-button" aria-label="查看大图" @click="emit('preview', dailyDigestImageURL(selectedDate, imageVersion))">
-              <img :key="selectedDate" :src="dailyDigestImageURL(selectedDate, imageVersion)" :alt="`${selectedDate} 群聊日报`" @error="imageFailed = true" />
-            </button>
-            <span v-if="!imageFailed" class="daily-digest-hint">点击图片查看大图</span>
+            <template v-if="templateDate">
+              <div v-if="viewLoading" class="daily-digest-empty">正在加载日报…</div>
+              <div v-else-if="viewError" class="daily-digest-empty daily-digest-error" role="alert">{{ viewError }}</div>
+              <div v-else-if="view" class="daily-digest-template-scroll">
+                <article class="daily-digest-template" :aria-label="`${view.date} 群聊日报`">
+                  <header class="daily-digest-template-header">
+                    <h4>群聊日报 · {{ view.date }}</h4>
+                    <p>{{ view.group }} · {{ view.messageCount }} 条消息精选 · 消息时间从 {{ view.sourceDate }} 00:00 至 {{ view.date }} 00:00前（北京时间）</p>
+                  </header>
+                  <div v-if="view.sections.length" class="daily-digest-template-columns">
+                    <div v-for="(column, side) in [leftSections, rightSections]" :key="side" class="daily-digest-template-column">
+                      <section v-for="(section, index) in column" :key="section.category" class="daily-digest-template-card" :class="`daily-digest-tone-${(index * 2 + side) % 6}`">
+                        <h5><span aria-hidden="true">{{ categoryIcon(section.category) }}</span>{{ section.category }}</h5>
+                        <ul><li v-for="(item, itemIndex) in section.items" :key="itemIndex">{{ item }}</li></ul>
+                      </section>
+                    </div>
+                  </div>
+                  <p v-else class="daily-digest-template-empty">昨日没有值得归纳的话题</p>
+                  <footer>依据群聊消息整理 · 投资和健康内容请自行核实</footer>
+                </article>
+              </div>
+            </template>
+            <template v-else>
+              <div v-if="imageFailed" class="daily-digest-empty daily-digest-error" role="alert">图片加载失败，请重新选择日期。</div>
+              <button v-else type="button" class="daily-digest-image-button" aria-label="查看大图" @click="emit('preview', dailyDigestImageURL(selectedDate, imageVersion))">
+                <img :key="selectedDate" :src="dailyDigestImageURL(selectedDate, imageVersion)" :alt="`${selectedDate} 群聊日报`" @error="imageFailed = true" />
+              </button>
+              <span v-if="!imageFailed" class="daily-digest-hint">点击图片查看大图</span>
+            </template>
           </template>
         </div>
       </div>

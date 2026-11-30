@@ -321,6 +321,18 @@ export function listDailyDigests() {
   return request<{ dates: string[] }>('/api/daily-digests')
 }
 
+export type DailyDigestView = {
+  date: string
+  sourceDate: string
+  group: string
+  messageCount: number
+  sections: Array<{ category: string; items: string[] }>
+}
+
+export function getDailyDigest(date: string) {
+  return request<DailyDigestView>(`/api/daily-digests/${encodeURIComponent(date)}`)
+}
+
 export function sendDailyDigest(date: string) {
   return request<{ status: string }>(`/api/daily-digests/${encodeURIComponent(date)}/send`, {
     method: 'POST',
