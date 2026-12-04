@@ -9,15 +9,10 @@ import (
 func TestCommandValidationIsScoped(t *testing.T) {
 	server := Config{
 		DatabaseURL: "postgres://example", BackendBindAddr: "0.0.0.0", BackendPort: 6001,
-		FrontendPort: 6002, MonitorStaleAfter: 90 * time.Second,
+		MonitorStaleAfter: 90 * time.Second,
 	}
 	if err := server.ValidateServer(); err != nil {
 		t.Fatalf("server validation should not require browser or wework: %v", err)
-	}
-
-	frontend := Config{FrontendBindAddr: "0.0.0.0", FrontendPort: 6002, FrontendDistDir: "frontend/dist"}
-	if err := frontend.ValidateFrontend(); err != nil {
-		t.Fatalf("frontend validation failed: %v", err)
 	}
 }
 
@@ -39,7 +34,6 @@ func TestValidateServerAcceptsTailscaleBindAddressAndOrigin(t *testing.T) {
 		DatabaseURL:       "postgres://example",
 		BackendBindAddr:   "100.80.90.100",
 		BackendPort:       6001,
-		FrontendPort:      6002,
 		MonitorStaleAfter: time.Minute,
 		CORSAllowedOrigins: []string{
 			"http://100.80.90.100:6002",

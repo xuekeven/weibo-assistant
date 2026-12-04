@@ -13,15 +13,11 @@ case "$TARGET" in
   monitor)
     exec tail -n "$LINES" -F "$LOG_DIR/monitor.log"
     ;;
-  frontend)
-    exec journalctl -u weibo-assistant-frontend.service -n "$LINES" -f
-    ;;
   all)
-    echo "following server and monitor logs; use '$0 frontend' for the frontend journal" >&2
     exec tail -n "$LINES" -F "$LOG_DIR/server.log" "$LOG_DIR/monitor.log"
     ;;
   *)
-    echo "usage: $0 [server|monitor|frontend|all]" >&2
+    echo "usage: $0 [server|monitor|all]" >&2
     exit 2
     ;;
 esac

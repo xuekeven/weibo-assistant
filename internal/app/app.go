@@ -97,8 +97,15 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer st.Close()
+	monitorCtx, stopMonitor := context.WithCancel(ctx)
+	defer stopMonitor()
 	if err := migrate.Apply(ctx, st); err != nil {
 		return err
+	}
+	if requeued, err := st.RequeueForbiddenMediaResolutions(ctx); err != nil {
+		return fmt.Errorf("requeue forbidden image resolutions: %w", err)
+	} else if requeued > 0 {
+		slog.Info("requeued forbidden image resolutions", "count", requeued)
 	}
 
 	if err := st.UpdateMonitorStatus(ctx, "monitor_starting", cfg.WeiboChatURL, ""); err != nil {
@@ -169,9 +176,22 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 	defer func() { cancelAlerts(); <-alertDone }()
 	mediaCtx, cancelMedia := context.WithCancel(ctx)
 	mediaDone := make(chan struct{})
+	onImageForbidden := func() {
+		allowed, err := reserveImageForbiddenRestart(cfg.WeiboProfileDir, time.Now())
+		if err != nil {
+			slog.Warn("reserve image 403 monitor restart failed", "error", err)
+			return
+		}
+		if !allowed {
+			slog.Warn("image 403 monitor restart suppressed by cooldown")
+			return
+		}
+		slog.Warn("image metadata still returned HTTP 403 after three retries; restarting monitor")
+		stopMonitor()
+	}
 	go func() {
 		defer close(mediaDone)
-		runMediaResolutionWorker(mediaCtx, st, imageURLByFID, historyTarget)
+		runMediaResolutionWorker(mediaCtx, st, imageURLByFID, historyTarget, onImageForbidden)
 	}()
 	defer func() {
 		cancelMedia()
@@ -201,7 +221,7 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 	}()
 
 	// browser 不直接访问数据库。它发现事件后调用下面的 OnXxx 回调。
-	return browser.RunMonitor(ctx, browser.MonitorOptions{
+	return browser.RunMonitor(monitorCtx, browser.MonitorOptions{
 		URL:                 cfg.WeiboChatURL,
 		ProfileDir:          cfg.WeiboProfileDir,
 		Executable:          cfg.ChromeExecutable,
@@ -220,6 +240,7 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 			// 登录失效不一定产生可观测的 CDP/WebSocket closed 事件。直接从
 			// 页面状态记录断线窗口，确保扫码恢复后仍会补偿离线消息。
 			if probe.Status == "login_required" {
+				historyTarget.Set("")
 				recordHistoryDisconnect(probeCtx, st, targetGroup, disconnects)
 			}
 			// 心跳既更新健康状态，也尝试用 DOM 中的新图片地址补全旧附件。

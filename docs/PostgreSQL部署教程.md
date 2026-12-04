@@ -192,7 +192,7 @@ media_resolution_jobs
 schema_migrations
 ```
 
-`server` 不要求企业微信密钥，但除了数据库和端口配置，还需要可读取的 `FRONTEND_DIST_DIR`（先运行 `pnpm --dir frontend run build` 或 `./scripts/build-linux.sh`）。企业微信配置由 `monitor` 的通知 worker 使用。启动 API：
+`server` 不要求企业微信密钥，但除了数据库和端口配置，还需要可读取的 `frontend/dist` 目录（先运行 `pnpm --dir frontend run build` 或 `./scripts/build-linux.sh`）。企业微信配置由 `monitor` 的通知 worker 使用。启动 API：
 
 ```bash
 go run ./cmd/weibo-assistant server

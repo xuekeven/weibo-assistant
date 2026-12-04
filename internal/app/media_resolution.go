@@ -11,7 +11,7 @@ import (
 	"github.com/xuekeven/weibo-assistant/internal/store"
 )
 
-func runMediaResolutionWorker(ctx context.Context, st *store.Store, imageURLByFID *imageURLCache, target *historyPageTarget) {
+func runMediaResolutionWorker(ctx context.Context, st *store.Store, imageURLByFID *imageURLCache, target *historyPageTarget, onForbidden func()) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -25,6 +25,21 @@ func runMediaResolutionWorker(ctx context.Context, st *store.Store, imageURLByFI
 				cancel()
 				if resolveErr != nil {
 					slog.Warn("media resolution job failed", "jobID", job.ID, "messageID", job.MessageID, "fid", job.FID, "error", resolveErr)
+					if browser.IsImageMetadataForbidden(resolveErr) {
+						forbiddenAttempts := consecutiveImageForbiddenAttempts(job)
+						if !shouldRestartAfterImageForbidden(forbiddenAttempts) {
+							if retryErr := st.RetryForbiddenMediaResolution(ctx, job, forbiddenAttempts, resolveErr); retryErr != nil {
+								slog.Warn("retry forbidden media resolution failed", "jobID", job.ID, "error", retryErr)
+							}
+							continue
+						}
+						if deferErr := st.DeferForbiddenMediaResolution(ctx, job, resolveErr); deferErr != nil {
+							slog.Warn("defer forbidden media resolution failed", "jobID", job.ID, "error", deferErr)
+						} else if onForbidden != nil {
+							onForbidden()
+						}
+						continue
+					}
 					if failErr := st.FailMediaResolution(ctx, job, resolveErr); failErr != nil {
 						slog.Warn("mark media resolution failed", "jobID", job.ID, "error", failErr)
 					}
@@ -45,6 +60,18 @@ func runMediaResolutionWorker(ctx context.Context, st *store.Store, imageURLByFI
 		case <-ticker.C:
 		}
 	}
+}
+
+// The initial failed request is attempt 1; retries are attempts 2, 3 and 4.
+func shouldRestartAfterImageForbidden(attemptCount int) bool {
+	return attemptCount >= 4
+}
+
+func consecutiveImageForbiddenAttempts(job store.MediaResolutionJob) int {
+	if !strings.Contains(job.LastError, "HTTP 403") {
+		return 1
+	}
+	return job.AttemptCount
 }
 
 func resolveHistoryImageAttachments(ctx context.Context, st *store.Store, imageURLByFID *imageURLCache, targetURL string, attachments []browser.NetworkAttachment) error {

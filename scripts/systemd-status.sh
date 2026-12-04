@@ -20,16 +20,12 @@ case "$TARGET" in
   monitor)
     show_status weibo-assistant-monitor.service
     ;;
-  frontend)
-    show_status weibo-assistant-frontend.service
-    ;;
   all)
     show_status weibo-assistant-server.service
     show_status weibo-assistant-monitor.service
-    show_status weibo-assistant-frontend.service
     ;;
   *)
-    echo "usage: $0 [server|monitor|frontend|all]" >&2
+    echo "usage: $0 [server|monitor|all]" >&2
     exit 2
     ;;
 esac

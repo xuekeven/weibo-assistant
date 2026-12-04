@@ -153,6 +153,18 @@ type imageMetadataResponse struct {
 	ErrorCode    int    `json:"error_code"`
 }
 
+type ImageMetadataHTTPError struct {
+	Status int
+	Detail string
+}
+
+func (err *ImageMetadataHTTPError) Error() string { return err.Detail }
+
+func IsImageMetadataForbidden(err error) bool {
+	var httpErr *ImageMetadataHTTPError
+	return errors.As(err, &httpErr) && httpErr.Status == http.StatusForbidden
+}
+
 // FetchImageThumbnailURL uses the already logged-in Weibo page to resolve an
 // image fid. The metadata endpoint is JSONP-only in the chat page, so a script
 // element is used instead of fetch to keep the request inside the browser's
@@ -216,6 +228,9 @@ func FetchImageThumbnailURL(ctx context.Context, webSocketDebuggerURL string, fi
 		return "", requestURL, fmt.Errorf("fetch image metadata for fid %s: %w", fid, err)
 	}
 	if metadata.Error != "" {
+		if metadata.ErrorCode == 40302 {
+			return "", requestURL, &ImageMetadataHTTPError{Status: http.StatusForbidden, Detail: fmt.Sprintf("weibo image metadata error %d: %s", metadata.ErrorCode, metadata.Error)}
+		}
 		return "", requestURL, fmt.Errorf("weibo image metadata error %d: %s", metadata.ErrorCode, metadata.Error)
 	}
 	thumbnail := strings.TrimSpace(metadata.Thumbnail240)
@@ -252,15 +267,15 @@ func newImageMetadataHTTPError(status int, statusText string, body string) error
 	var payload imageMetadataResponse
 	if json.Unmarshal([]byte(strings.TrimSpace(body)), &payload) == nil && payload.Error != "" {
 		if payload.ErrorCode != 0 {
-			return fmt.Errorf("weibo image metadata returned HTTP %d (error %d): %s", status, payload.ErrorCode, payload.Error)
+			return &ImageMetadataHTTPError{Status: status, Detail: fmt.Sprintf("weibo image metadata returned HTTP %d (error %d): %s", status, payload.ErrorCode, payload.Error)}
 		}
-		return fmt.Errorf("weibo image metadata returned HTTP %d: %s", status, payload.Error)
+		return &ImageMetadataHTTPError{Status: status, Detail: fmt.Sprintf("weibo image metadata returned HTTP %d: %s", status, payload.Error)}
 	}
 	statusText = strings.TrimSpace(statusText)
 	if statusText != "" {
-		return fmt.Errorf("weibo image metadata returned HTTP %d %s", status, statusText)
+		return &ImageMetadataHTTPError{Status: status, Detail: fmt.Sprintf("weibo image metadata returned HTTP %d %s", status, statusText)}
 	}
-	return fmt.Errorf("weibo image metadata returned HTTP %d", status)
+	return &ImageMetadataHTTPError{Status: status, Detail: fmt.Sprintf("weibo image metadata returned HTTP %d", status)}
 }
 
 func imageMetadataRequestURL(fid string, callback string) string {

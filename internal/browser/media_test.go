@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -43,12 +44,18 @@ func TestNewImageMetadataHTTPErrorIncludesWeiboError(t *testing.T) {
 	if got := err.Error(); got != "weibo image metadata returned HTTP 403 (error 40302): auth failed! auth by Null spi!" {
 		t.Fatalf("unexpected error: %s", got)
 	}
+	if !IsImageMetadataForbidden(err) || !IsImageMetadataForbidden(fmt.Errorf("wrapped: %w", err)) {
+		t.Fatal("403 metadata errors must remain identifiable when wrapped")
+	}
 }
 
 func TestNewImageMetadataHTTPErrorFallsBackToStatus(t *testing.T) {
 	err := newImageMetadataHTTPError(503, "Service Unavailable", "not json")
 	if got := err.Error(); got != "weibo image metadata returned HTTP 503 Service Unavailable" {
 		t.Fatalf("unexpected error: %s", got)
+	}
+	if IsImageMetadataForbidden(err) {
+		t.Fatal("503 must not be classified as a 403")
 	}
 }
 

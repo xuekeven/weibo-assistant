@@ -106,6 +106,9 @@ function markImageFailed(attachment: Attachment) {
 }
 
 function mediaResolutionLabel(attachment: Attachment) {
+	if (attachment.mediaResolution?.status === 'pending' && attachment.mediaResolution.lastError?.includes('HTTP 403')) {
+		return '图片接口受限，稍后重试'
+	}
   switch (attachment.mediaResolution?.status) {
     case 'pending': return '图片排队解析'
     case 'running': return '图片解析中'
@@ -117,6 +120,9 @@ function mediaResolutionLabel(attachment: Attachment) {
 function mediaResolutionHint(attachment: Attachment) {
   const resolution = attachment.mediaResolution
   if (!resolution) return '等待 monitor 创建解析任务'
+	if (resolution.status === 'pending' && resolution.lastError?.includes('HTTP 403')) {
+		return '微博图片接口返回 403；文字消息仍可继续接收，图片将在稍后自动重试'
+	}
   const attempts = resolution.maxAttempts > 0 ? `已尝试 ${resolution.attemptCount}/${resolution.maxAttempts} 次` : ''
   if (resolution.status === 'failed') return `${attempts}；微博图片接口暂时无法访问`
   if (resolution.status === 'pending' && resolution.attemptCount > 0) return `${attempts}；等待再次解析`

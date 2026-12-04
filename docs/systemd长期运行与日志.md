@@ -123,7 +123,7 @@ test -d ./frontend/dist
 ./bin/weibo-assistant migrate
 ```
 
-`.env` 中的 `FRONTEND_DIST_DIR`、`WEIBO_PROFILE_DIR` 应使用目标服务器上的绝对路径。确认 Chrome 和 PostgreSQL 可用：
+前端构建产物固定放在项目根目录的 `frontend/dist`；`.env` 中的 `WEIBO_PROFILE_DIR` 应使用目标服务器上的绝对路径。确认 Chrome 和 PostgreSQL 可用：
 
 ```bash
 set -a
@@ -142,8 +142,6 @@ APP_ENV=production
 DATABASE_URL=postgresql://weibo_user:换成强密码@127.0.0.1:5432/weibo_data
 BACKEND_PORT=6001
 BACKEND_BIND_ADDRESS=0.0.0.0
-FRONTEND_PORT=6001
-FRONTEND_DIST_DIR=/home/你的用户名/repos/weibo-assistant/frontend/dist
 CORS_ALLOWED_ORIGINS=https://weibo.example.ts.net
 
 WEIBO_CHAT_URL=https://api.weibo.com/chat#/chat
@@ -156,7 +154,6 @@ CHROME_DEBUG_PORT=9222
 TARGET_GROUP_ID=目标群聊ID
 TARGET_GROUP_NAME=
 TARGET_SENDER_ID=目标发送人ID
-TARGET_SENDER_NAME=
 
 WEWORK_RELAY_URL=http://txserver.tailed5977.ts.net:5001
 WEWORK_RELAY_API_KEY=换成中转服务密钥
@@ -181,9 +178,9 @@ LOG_LEVEL=info
 chmod 600 ~/repos/weibo-assistant/.env
 ```
 
-`FRONTEND_DIST_DIR` 和 `WEIBO_PROFILE_DIR` 建议填写绝对路径。可先执行 `echo "$HOME"` 查看自己的 home 目录，再替换示例中的 `/home/你的用户名`。
+`WEIBO_PROFILE_DIR` 建议填写绝对路径。可先执行 `echo "$HOME"` 查看自己的 home 目录，再替换示例中的 `/home/你的用户名`。
 
-`FRONTEND_PORT` 是独立 `frontend` 子命令的端口，同时参与未显式配置 `CORS_ALLOWED_ORIGINS` 时的 Origin 校验。统一部署虽然不启动独立 frontend 服务，仍应将它设为页面实际使用的端口；页面与 server 同端口时设为 `6001`。代码默认值为 `6002`，适合本地 Vite 开发。
+网页静态文件由 `server` 与 API 一起提供，使用 `BACKEND_PORT`。未显式配置 `CORS_ALLOWED_ORIGINS` 时，默认仅允许本机或内网且端口为 `BACKEND_PORT` 的页面来源；使用 Vite 开发端口或 HTTPS 反向代理时应显式配置页面 Origin。
 
 `BACKEND_BIND_ADDRESS=0.0.0.0` 允许从 Tailscale 内网访问统一的 6001 服务。若只允许本机 Nginx 转发，可改为 `127.0.0.1`；若直接从 Tailscale IP 访问，可改为对应 `100.x` 地址并限制防火墙端口。
 
@@ -253,7 +250,7 @@ sudo APP_DIR="$HOME/repos/weibo-assistant" \
 
 脚本会把 `APP_DIR`、`RUN_USER`、`RUN_GROUP` 和该用户真实的 home 目录写入 unit 文件。服务最终以当前 Linux 用户运行，因此能直接访问该用户的 `.weibo-profile`，不需要额外创建 `weibo` 系统用户。特殊账号无法通过系统用户数据库取得 home 时，可额外传入 `RUN_HOME=/实际/home/目录`。
 
-安装脚本会在写入 unit 前检查：systemd 版本、绝对 `APP_DIR`、运行用户和组、二进制、`.env`、迁移文件和 `logrotate`。写入后还会验证 systemd unit 和 logrotate 配置。统一 server 启动时还要求 `FRONTEND_DIST_DIR` 存在，因此不要跳过前文的 `test -d ./frontend/dist`；仅当使用兼容选项 `INSTALL_FRONTEND=true` 时，安装脚本本身才额外检查 `frontend/dist/index.html`。
+安装脚本会在写入 unit 前检查：systemd 版本、绝对 `APP_DIR`、运行用户和组、二进制、`.env`、迁移文件和 `logrotate`。写入后还会验证 systemd unit 和 logrotate 配置。`server` 启动时要求 `frontend/dist` 存在，因此不要跳过前文的 `test -d ./frontend/dist`。
 
 脚本会把模板渲染到：
 
@@ -465,8 +462,6 @@ location /weibo/ {
 
 ```env
 BACKEND_PORT=6001
-FRONTEND_PORT=6001
-FRONTEND_DIST_DIR=/home/你的用户名/repos/weibo-assistant/frontend/dist
 CORS_ALLOWED_ORIGINS=https://homeserver.example.ts.net
 ```
 

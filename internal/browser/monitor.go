@@ -392,6 +392,12 @@ func RunMonitor(ctx context.Context, opts MonitorOptions) error {
 		if strings.TrimSpace(opts.TargetGroupID) == "" || time.Since(lastAuthCheckAt) < time.Minute {
 			return
 		}
+		if chatSocket.Connected() {
+			// A still-live message connection must not be discarded merely because
+			// a separate HTTP request failed authentication.
+			slog.Warn("authentication check skipped while message socket is connected", "reason", reason)
+			return
+		}
 		currentTarget, probe := getCurrentPageProbe(ctx, opts.DebugPort)
 		if probe.Status != "page_ok" || currentTarget.WebSocketDebuggerURL == "" {
 			// The normal heartbeat handles an already-visible login page.

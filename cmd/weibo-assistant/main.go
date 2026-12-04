@@ -49,11 +49,6 @@ func run() error {
 			return err
 		}
 		return app.RunMonitor(ctx, cfg)
-	case "frontend":
-		if err := cfg.ValidateFrontend(); err != nil {
-			return err
-		}
-		return app.RunFrontend(ctx, cfg)
 	case "migrate":
 		if err := cfg.ValidateDatabase(); err != nil {
 			return err
@@ -87,6 +82,5 @@ func printUsage() {
 	fmt.Println(`Usage:
   weibo-assistant server    Start API and realtime WebSocket server
   weibo-assistant monitor   Run monitor worker and handle QR-code login
-  weibo-assistant frontend  Serve the built Vue frontend
   weibo-assistant migrate   Apply database migrations`)
 }

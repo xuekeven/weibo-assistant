@@ -19,8 +19,6 @@ type Config struct {
 	DatabaseURL        string
 	BackendBindAddr    string
 	BackendPort        int
-	FrontendBindAddr   string
-	FrontendPort       int
 	FrontendDistDir    string
 	CORSAllowedOrigins []string
 
@@ -86,9 +84,7 @@ func Load(envPath string) (Config, error) {
 		DatabaseURL:              getString("DATABASE_URL", ""),
 		BackendBindAddr:          getString("BACKEND_BIND_ADDRESS", "0.0.0.0"),
 		BackendPort:              readInt("BACKEND_PORT", 6001),
-		FrontendBindAddr:         getString("FRONTEND_BIND_ADDRESS", "0.0.0.0"),
-		FrontendPort:             readInt("FRONTEND_PORT", 6002),
-		FrontendDistDir:          getString("FRONTEND_DIST_DIR", "frontend/dist"),
+		FrontendDistDir:          "frontend/dist",
 		CORSAllowedOrigins:       getStringList("CORS_ALLOWED_ORIGINS"),
 		WeiboChatURL:             getString("WEIBO_CHAT_URL", "https://api.weibo.com/chat#/chat"),
 		WeiboProfileDir:          getString("WEIBO_PROFILE_DIR", ".weibo-profile"),
@@ -173,9 +169,6 @@ func (c Config) ValidateServer() error {
 	if c.BackendPort <= 0 || c.BackendPort > 65535 {
 		errs = append(errs, fmt.Errorf("BACKEND_PORT must be between 1 and 65535"))
 	}
-	if c.FrontendPort <= 0 || c.FrontendPort > 65535 {
-		errs = append(errs, fmt.Errorf("FRONTEND_PORT must be between 1 and 65535"))
-	}
 	if c.MonitorStaleAfter <= 0 {
 		errs = append(errs, errors.New("MONITOR_STALE_AFTER_SECONDS must be greater than 0"))
 	}
@@ -200,20 +193,6 @@ func (c Config) ValidateMonitor() error {
 	}
 	if c.ImageCacheTTL <= 0 || c.ImageCacheMaxItems <= 0 {
 		errs = append(errs, errors.New("image cache TTL and max items must be greater than 0"))
-	}
-	return errors.Join(errs...)
-}
-
-func (c Config) ValidateFrontend() error {
-	var errs []error
-	if net.ParseIP(c.FrontendBindAddr) == nil {
-		errs = append(errs, errors.New("FRONTEND_BIND_ADDRESS must be an IP address"))
-	}
-	if c.FrontendPort <= 0 || c.FrontendPort > 65535 {
-		errs = append(errs, fmt.Errorf("FRONTEND_PORT must be between 1 and 65535"))
-	}
-	if strings.TrimSpace(c.FrontendDistDir) == "" {
-		errs = append(errs, errors.New("FRONTEND_DIST_DIR is required"))
 	}
 	return errors.Join(errs...)
 }

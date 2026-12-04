@@ -68,7 +68,6 @@ DATABASE_URL=postgresql://用户名:密码@127.0.0.1:5432/weibo_data
 
 ```env
 APP_ENV=development
-FRONTEND_PORT=6001
 CORS_ALLOWED_ORIGINS=http://localhost:6001,http://localhost:6002
 ```
 
@@ -117,9 +116,7 @@ VITE_API_BASE=http://localhost:6001 pnpm --dir frontend run dev
 | `APP_ENV` | 运行环境；`production` 会关闭开发消息接口 |
 | `DATABASE_URL` | PostgreSQL 连接串，必填 |
 | `BACKEND_BIND_ADDRESS` / `BACKEND_PORT` | API 监听地址和端口，默认 `0.0.0.0:6001` |
-| `FRONTEND_DIST_DIR` | server 托管的 Vue 构建目录，默认 `frontend/dist` |
-| `FRONTEND_PORT` | 独立 `frontend` 子命令的监听端口，也是未显式配置 CORS 时用于校验页面 Origin 的端口；代码默认 `6002`，统一生产部署设为 `6001` |
-| `CORS_ALLOWED_ORIGINS` | 允许访问 API 和 WebSocket 的完整 Origin，多个值使用逗号分隔 |
+| `CORS_ALLOWED_ORIGINS` | 允许访问 API 和 WebSocket 的完整 Origin，多个值使用逗号分隔；未配置时默认仅允许本机或内网且端口为 `BACKEND_PORT` 的来源 |
 | `WEIBO_PROFILE_DIR` | Chrome 登录态目录，默认 `.weibo-profile` |
 | `HEADLESS` | 是否无头运行 Chrome，服务器建议设为 `true` |
 | `CHROME_EXECUTABLE` | Chrome/Chromium 路径；留空时自动查找 |
@@ -128,7 +125,7 @@ VITE_API_BASE=http://localhost:6001 pnpm --dir frontend run dev
 | `CHROME_RENDERER_CPU_CONSECUTIVE_CHECKS` | 触发恢复动作所需的连续超限次数，默认 `3` 次 |
 | `CHROME_RENDERER_CPU_CHECK_INTERVAL_SECONDS` | 独立 renderer CPU 采样间隔，默认 `60` 秒（1 分钟） |
 | `TARGET_GROUP_ID` / `TARGET_GROUP_NAME` | monitor 只采集的目标群聊，同时用于环境变量默认通知规则；优先使用稳定 ID |
-| `TARGET_SENDER_ID` / `TARGET_SENDER_NAME` | 默认通知规则匹配的发送人，优先使用稳定 ID |
+| `TARGET_SENDER_ID` | 默认通知规则匹配的发送人 ID |
 | `WEWORK_RELAY_*` | 企业微信中转地址、鉴权密钥和接收人 |
 | `HEALTH_CHECK_INTERVAL_SECONDS` | monitor 心跳间隔，默认 `60` 秒 |
 | `MONITOR_STALE_AFTER_SECONDS` | 心跳超时阈值，默认 `180` 秒 |
@@ -149,7 +146,7 @@ VITE_API_BASE=http://localhost:6001 pnpm --dir frontend run dev
 
 历史消息和实时消息共用 `dedupe_key` 唯一约束，不会重复入库。手动回溯可指定起始时间和可选结束时间，任务进度通过 WebSocket 更新；任务显示“等待 monitor”时，应检查 monitor 服务和微博登录态。
 
-WebSocket 短时间内反复关闭或历史回溯接口失败时，monitor 会主动用微博历史接口校验会话；校验失败则刷新聊天页，以便及时识别登录过期。自动补漏会越过已保存的消息，追溯到断线前本地最后一条消息。
+WebSocket 短时间内反复关闭或历史回溯接口失败时，monitor 会主动用微博历史接口校验会话；消息连接仍正常时，不因单独的 HTTP 鉴权失败刷新聊天页。自动补漏会越过已保存的消息，追溯到断线前本地最后一条消息。图片元数据接口返回 HTTP 403 时，同一张图会在首次失败后重试 3 次；仍返回 403 则重启 monitor。重启设置 30 分钟冷却，避免持续 403 形成循环，图片任务随后继续等待解析。
 
 “微博群聊监听中”仅表示当前群聊 WebSocket 已完成握手或确实收到消息帧；刚接入已有连接但尚未观察到消息帧时显示“微博消息连接待确认”，已观察到的连接断开时显示“微博消息连接已断开”。凌晨巡检以消息发送时间统计普通消息，系统事件不计数。服务错过 03:00 启动时会补做当天巡检；每天的完成记录保存在数据库中。
 
@@ -242,7 +239,7 @@ python3 scripts/daily-digest.py --dry-run
 
 网页日报数据和企微文字稿保存在 `/home/xuekai/repos/weibo-assistant/pictures/weibo-daily/`，摘要和防重发标记保存在 `~/.local/state/weibo-assistant/daily-digest/`。确认 `--dry-run` 打印的文字后安装用户定时器：
 
-2026-11-30 及更早的图片日报可在 `.env` 中设置 `DAILY_DIGEST_STYLE`，用 `python3 scripts/daily-digest.py --date YYYY-MM-DD --preview-styles` 从已保存摘要生成图片风格预览；12 月 1 日起网页文字卡片不使用该图片样式设置。
+2026-11-30 及更早的图片日报可用 `python3 scripts/daily-digest.py --date YYYY-MM-DD --preview-styles` 从已保存摘要生成图片风格预览；12 月 1 日起网页日报使用文字卡片。
 
 ```bash
 install -Dm644 deploy/systemd/weibo-assistant-digest.service ~/.config/systemd/user/weibo-assistant-digest.service

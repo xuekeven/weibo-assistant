@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -144,6 +145,91 @@ func (s *Store) FailMediaResolution(ctx context.Context, job MediaResolutionJob,
 	}
 	s.notifyRealtimeBestEffort(ctx, RealtimeEvent{Type: "message_updated", MessageID: job.MessageID})
 	return nil
+}
+
+// RetryForbiddenMediaResolution schedules one of the three short retries after
+// the first forbidden response, independently of the normal retry budget.
+func (s *Store) RetryForbiddenMediaResolution(ctx context.Context, job MediaResolutionJob, forbiddenAttempts int, resolutionErr error) error {
+	message := forbiddenMediaErrorMessage(resolutionErr)
+	delay := mediaResolutionRetryDelay(forbiddenAttempts)
+	command, err := s.pool.Exec(ctx, `
+		update media_resolution_jobs
+		   set status = 'pending', attempt_count = $4,
+		       next_attempt_at = now() + ($3 * interval '1 millisecond'),
+		       last_error = $2, locked_at = null, updated_at = now()
+		 where id = $1 and status = 'running'
+	`, job.ID, message, delay.Milliseconds(), forbiddenAttempts)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return pgx.ErrNoRows
+	}
+	s.notifyRealtimeBestEffort(ctx, RealtimeEvent{Type: "message_updated", MessageID: job.MessageID})
+	return nil
+}
+
+// DeferForbiddenMediaResolution keeps a fourth forbidden response retryable
+// after the monitor has been restarted. It does not affect message capture.
+func (s *Store) DeferForbiddenMediaResolution(ctx context.Context, job MediaResolutionJob, resolutionErr error) error {
+	message := forbiddenMediaErrorMessage(resolutionErr)
+	command, err := s.pool.Exec(ctx, `
+		update media_resolution_jobs
+		   set status = 'pending', attempt_count = 0,
+		       next_attempt_at = now() + interval '5 minutes',
+		       last_error = $2, locked_at = null, updated_at = now()
+		 where id = $1 and status = 'running'
+	`, job.ID, message)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return pgx.ErrNoRows
+	}
+	s.notifyRealtimeBestEffort(ctx, RealtimeEvent{Type: "message_updated", MessageID: job.MessageID})
+	return nil
+}
+
+func forbiddenMediaErrorMessage(resolutionErr error) string {
+	if resolutionErr == nil {
+		return "weibo image metadata returned HTTP 403"
+	}
+	message := resolutionErr.Error()
+	if !strings.Contains(message, "HTTP 403") {
+		return "HTTP 403: " + message
+	}
+	return message
+}
+
+// RequeueForbiddenMediaResolutions repairs terminal 403 jobs after a login
+// recovery, so existing image messages do not require manual clicks.
+func (s *Store) RequeueForbiddenMediaResolutions(ctx context.Context) (int64, error) {
+	command, err := s.pool.Exec(ctx, `
+		with latest as (
+		  select distinct on (attachment_id, fid) id, attachment_id, fid
+		    from media_resolution_jobs
+		   order by attachment_id, fid, created_at desc, id desc
+		)
+		update media_resolution_jobs job
+		   set status = 'pending', attempt_count = 0, next_attempt_at = now(),
+		       locked_at = null, updated_at = now()
+		  from latest, weibo_message_attachments attachment
+		 where job.id = latest.id
+		   and attachment.id = latest.attachment_id
+		   and coalesce(attachment.url, '') = ''
+		   and job.status = 'failed'
+		   and job.last_error like '%weibo image metadata returned HTTP 403%'
+		   and not exists (
+		     select 1 from media_resolution_jobs active
+		      where active.attachment_id = job.attachment_id
+		        and active.fid = job.fid
+		        and active.status in ('pending', 'running')
+		   )
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return command.RowsAffected(), nil
 }
 
 func mediaResolutionRetryDelay(attempt int) time.Duration {

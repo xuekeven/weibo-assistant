@@ -97,7 +97,7 @@ func TestLiveEndpointDoesNotRequireDependencies(t *testing.T) {
 }
 
 func TestCORSAllowsRuleDeletionAndExposesDownloadFilename(t *testing.T) {
-	server := NewServer(config.Config{AppEnv: "production", FrontendPort: 6002}, nil, nil)
+	server := NewServer(config.Config{AppEnv: "production", BackendPort: 6002}, nil, nil)
 	request := httptest.NewRequest(http.MethodOptions, "/api/notification-rules/1", nil)
 	request.Header.Set("Origin", "http://localhost:6002")
 	response := httptest.NewRecorder()
@@ -116,13 +116,14 @@ func TestCORSAllowsRuleDeletionAndExposesDownloadFilename(t *testing.T) {
 }
 
 func TestCORSSupportsTailscaleIPAndRejectsPublicOriginsByDefault(t *testing.T) {
-	server := NewServer(config.Config{AppEnv: "production", FrontendPort: 6002}, nil, nil)
+	server := NewServer(config.Config{AppEnv: "production", BackendPort: 6002}, nil, nil)
 	for _, test := range []struct {
 		origin string
 		want   bool
 	}{
 		{origin: "http://100.80.90.100:6002", want: true},
 		{origin: "http://192.168.1.10:6002", want: true},
+		{origin: "http://192.168.1.10:6001", want: false},
 		{origin: "https://server.example.com:6002", want: false},
 	} {
 		if got := server.isAllowedOrigin(test.origin); got != test.want {

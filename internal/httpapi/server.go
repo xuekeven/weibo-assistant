@@ -344,7 +344,7 @@ func (s *Server) isAllowedOrigin(origin string) bool {
 		}
 		return false
 	}
-	if parsed.Port() != strconv.Itoa(s.cfg.FrontendPort) {
+	if parsed.Port() != strconv.Itoa(s.cfg.BackendPort) {
 		return false
 	}
 	host := strings.Trim(strings.ToLower(parsed.Hostname()), "[]")
