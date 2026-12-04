@@ -29,40 +29,29 @@ import (
 type MonitorOptions struct {
 	// MonitorOptions 既包含启动参数，也包含采集事件回调。
 	// browser 通过回调报告结果，避免反向依赖 store 或 notifier。
-	URL                    string
-	ProfileDir             string
-	Executable             string
-	Headless               bool
-	NoSandbox              bool
-	DebugPort              int
-	RendererCPULimit       int
-	RendererCPUChecks      int
-	RendererCPUInterval    time.Duration
-	HealthCheckInterval    time.Duration
-	PageReloadInterval     time.Duration
-	TargetGroupID          string
-	TargetGroupName        string
-	AuthCheckRequests      <-chan string
-	OnProbe                func(context.Context, PageProbe) error
-	OnMessage              func(context.Context, NetworkMessage) error
-	OnImageReference       func(context.Context, NetworkImageReference) error
-	OnBrowserState         func(bool)
-	OnCDPState             func(connected bool, reconnected bool)
-	OnPageTarget           func(webSocketDebuggerURL string)
-	OnWebSocketState       func(connected bool, reconnected bool)
-	OnMessagesParsed       func(int)
-	OnTrackedRequests      func(int)
-	OnBeforePageReload     func(context.Context) error
-	OnRendererCPURecovered func(context.Context, RendererCPUEvent) error
-	OnRendererCPURestart   func(context.Context, RendererCPUEvent) error
-	OnLoginRequired        func(context.Context, LoginRequiredEvent) error
-	OnLoginRestored        func()
-}
-
-type RendererCPUEvent struct {
-	PID          int
-	CPUPercent   float64
-	LimitPercent int
+	URL                 string
+	ProfileDir          string
+	Executable          string
+	Headless            bool
+	NoSandbox           bool
+	DebugPort           int
+	HealthCheckInterval time.Duration
+	PageReloadInterval  time.Duration
+	TargetGroupID       string
+	TargetGroupName     string
+	AuthCheckRequests   <-chan string
+	OnProbe             func(context.Context, PageProbe) error
+	OnMessage           func(context.Context, NetworkMessage) error
+	OnImageReference    func(context.Context, NetworkImageReference) error
+	OnBrowserState      func(bool)
+	OnCDPState          func(connected bool, reconnected bool)
+	OnPageTarget        func(webSocketDebuggerURL string)
+	OnWebSocketState    func(connected bool, reconnected bool)
+	OnMessagesParsed    func(int)
+	OnTrackedRequests   func(int)
+	OnBeforePageReload  func(context.Context) error
+	OnLoginRequired     func(context.Context, LoginRequiredEvent) error
+	OnLoginRestored     func()
 }
 
 type LoginRequiredEvent struct {
@@ -154,16 +143,6 @@ func RunMonitor(ctx context.Context, opts MonitorOptions) error {
 	if opts.HealthCheckInterval <= 0 {
 		opts.HealthCheckInterval = 60 * time.Second
 	}
-	if opts.RendererCPULimit <= 0 {
-		opts.RendererCPULimit = 50
-	}
-	if opts.RendererCPUChecks <= 0 {
-		opts.RendererCPUChecks = 3
-	}
-	if opts.RendererCPUInterval <= 0 {
-		opts.RendererCPUInterval = time.Minute
-	}
-
 	profileDir, err := filepath.Abs(opts.ProfileDir)
 	if err != nil {
 		return err
@@ -200,54 +179,6 @@ func RunMonitor(ctx context.Context, opts MonitorOptions) error {
 		stopProcess(cmd)
 		return err
 	}
-	rendererCPU := newRendererCPUTracker(cmd.Process.Pid)
-	_, _, _, _ = rendererCPU.Sample()
-	rendererWatchdog := newRendererCPUWatchdog(float64(opts.RendererCPULimit), opts.RendererCPUChecks)
-	type rendererCPUReading struct {
-		pid       int
-		percent   float64
-		available bool
-		err       error
-	}
-	rendererCPUReadings := make(chan rendererCPUReading, 1)
-	go func() {
-		ticker := time.NewTicker(opts.RendererCPUInterval)
-		defer ticker.Stop()
-		baselineLogged := false
-		sampleLogged := false
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				pid, percent, available, sampleErr := rendererCPU.Sample()
-				if sampleErr != nil {
-					slog.Warn("sample Chrome renderer CPU failed", "error", sampleErr)
-				} else if !available && !baselineLogged {
-					slog.Info("Chrome renderer CPU sampler is waiting for a comparable baseline")
-					baselineLogged = true
-				} else if available && !sampleLogged {
-					slog.Info("Chrome renderer CPU sampling is active",
-						"pid", pid,
-						"cpuPercent", percent,
-					)
-					sampleLogged = true
-				}
-				reading := rendererCPUReading{pid: pid, percent: percent, available: available, err: sampleErr}
-				select {
-				case rendererCPUReadings <- reading:
-				case <-ctx.Done():
-					return
-				}
-			}
-		}
-	}()
-	slog.Info("Chrome renderer CPU watchdog enabled",
-		"interval", opts.RendererCPUInterval,
-		"limitPercent", opts.RendererCPULimit,
-		"consecutiveChecks", opts.RendererCPUChecks,
-	)
-
 	if opts.OnProbe != nil {
 		_ = opts.OnProbe(ctx, PageProbe{
 			Status:    "browser_started",
@@ -423,57 +354,6 @@ func RunMonitor(ctx context.Context, opts MonitorOptions) error {
 	var recentWebSocketCloses []time.Time
 	messageSocketRecoveryAttempts := 0
 
-	checkRendererCPU := func(reading rendererCPUReading) error {
-		if reading.err != nil {
-			return nil
-		}
-		if !reading.available {
-			return nil
-		}
-		action := rendererWatchdog.Observe(reading.percent)
-		if reading.percent >= float64(opts.RendererCPULimit) {
-			consecutive := rendererWatchdog.highChecks
-			if action != rendererCPUActionNone {
-				consecutive = opts.RendererCPUChecks
-			}
-			slog.Warn("Chrome renderer CPU is high",
-				"pid", reading.pid,
-				"cpuPercent", reading.percent,
-				"limitPercent", opts.RendererCPULimit,
-				"consecutive", consecutive,
-			)
-		}
-		switch action {
-		case rendererCPUActionReload:
-			reloadCurrentPage("renderer_cpu_high")
-		case rendererCPUActionRecovered:
-			slog.Info("Chrome renderer CPU recovered after page reload",
-				"pid", reading.pid,
-				"cpuPercent", reading.percent,
-				"limitPercent", opts.RendererCPULimit,
-			)
-			if opts.OnRendererCPURecovered != nil {
-				event := RendererCPUEvent{PID: reading.pid, CPUPercent: reading.percent, LimitPercent: opts.RendererCPULimit}
-				if err := opts.OnRendererCPURecovered(ctx, event); err != nil {
-					slog.Warn("send Chrome renderer CPU recovery notification failed", "error", err)
-				}
-			}
-		case rendererCPUActionRestart:
-			slog.Error("Chrome renderer CPU remained high after page reload; restarting browser process",
-				"pid", reading.pid,
-				"cpuPercent", reading.percent,
-			)
-			if opts.OnRendererCPURestart != nil {
-				event := RendererCPUEvent{PID: reading.pid, CPUPercent: reading.percent, LimitPercent: opts.RendererCPULimit}
-				if err := opts.OnRendererCPURestart(ctx, event); err != nil {
-					slog.Warn("send Chrome renderer CPU restart notification failed", "error", err)
-				}
-			}
-			return fmt.Errorf("Chrome renderer CPU remained high after page reload: pid=%d cpu=%.1f%%", reading.pid, reading.percent)
-		}
-		return nil
-	}
-
 	for {
 		select {
 		case <-ctx.Done():
@@ -551,11 +431,6 @@ func RunMonitor(ctx context.Context, opts MonitorOptions) error {
 				if err := opts.OnProbe(ctx, probe); err != nil {
 					slog.Warn("update monitor status failed", "error", err)
 				}
-			}
-		case reading := <-rendererCPUReadings:
-			if err := checkRendererCPU(reading); err != nil {
-				stopProcess(cmd)
-				return err
 			}
 		case result := <-networkErrCh:
 			if result.generation != networkGeneration {

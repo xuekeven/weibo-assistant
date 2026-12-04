@@ -228,9 +228,6 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 		Headless:            cfg.Headless,
 		NoSandbox:           cfg.ChromeNoSandbox,
 		DebugPort:           cfg.ChromeDebugPort,
-		RendererCPULimit:    cfg.RendererCPULimit,
-		RendererCPUChecks:   cfg.RendererCPUChecks,
-		RendererCPUInterval: cfg.RendererCPUInterval,
 		HealthCheckInterval: cfg.HealthCheckInterval,
 		PageReloadInterval:  cfg.PageReloadInterval,
 		TargetGroupID:       cfg.TargetGroupID,
@@ -391,19 +388,6 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 				cfg.CPUPowerAlertWatts,
 				cfg.CPUTemperatureAlertC,
 			)
-		},
-		OnRendererCPURecovered: func(recoveryCtx context.Context, event browser.RendererCPUEvent) error {
-			return sendRendererCPURecoveredNotification(
-				recoveryCtx,
-				systemmetrics.ReadCPU,
-				weworkClient,
-				weworkEnabled,
-				event,
-				cfg.RendererCPUChecks,
-			)
-		},
-		OnRendererCPURestart: func(restartCtx context.Context, event browser.RendererCPUEvent) error {
-			return sendRendererCPURestartNotification(restartCtx, weworkClient, weworkEnabled, event)
 		},
 		OnLoginRequired: loginAlerts.Notify,
 		OnLoginRestored: func() {
