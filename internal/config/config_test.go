@@ -68,6 +68,25 @@ func TestLoadWeworkRelayApp(t *testing.T) {
 	}
 }
 
+func TestLoadWatchedWeiboUserAndInterval(t *testing.T) {
+	t.Setenv("TARGET_WEIBO_USER_ID", "1401527553")
+	t.Setenv("TARGET_WEIBO_TIME_GAP", "20")
+	cfg, err := Load("testdata/does-not-exist.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.TargetWeiboUserID != "1401527553" || cfg.TargetWeiboTimeGap != 20*time.Minute {
+		t.Fatalf("watched Weibo config = %q, %s", cfg.TargetWeiboUserID, cfg.TargetWeiboTimeGap)
+	}
+}
+
+func TestWatchedWeiboUserRequiresPositiveInterval(t *testing.T) {
+	cfg := Config{TargetWeiboUserID: "1401527553", TargetWeiboTimeGap: 0}
+	if err := cfg.ValidateMonitor(); err == nil || !strings.Contains(err.Error(), "TARGET_WEIBO_TIME_GAP") {
+		t.Fatalf("expected interval validation error, got %v", err)
+	}
+}
+
 func TestLoadDefaultsToSixHourPageReloadAndCPUAlertThresholds(t *testing.T) {
 	t.Setenv("PAGE_RELOAD_INTERVAL_MINUTES", "")
 	t.Setenv("CPU_POWER_ALERT_WATTS", "")

@@ -24,15 +24,17 @@ class RelayResponse:
 
 
 class DailyDigestTextTest(unittest.TestCase):
-    def test_december_report_writes_template_data_without_png(self):
+    def test_december_report_saves_template_data_to_database_without_png(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             messages = [{"id": 1, "at": "2026-11-30T10:00:00+08:00", "sender": "群友",
                          "type": "text", "content": "讨论股市"}]
             digest = {"headline": "话题", "items": [
                 {"category": "金融投资", "text": "群友讨论股市。", "messageIds": [1]}]}
+            saved = []
             with (patch.object(digest_module, "STATE", root / "state"),
-                  patch.object(digest_module, "IMAGE_DIR", root / "images"),
+                  patch.object(digest_module, "digest_state", return_value=None),
+                  patch.object(digest_module, "save_digest_state", side_effect=lambda day, **fields: saved.append(fields)),
                   patch.object(digest_module, "load_config", return_value={}),
                   patch.object(digest_module, "fetch_messages", return_value=("茧房建筑师协会", messages)) as fetch,
                   patch.object(digest_module, "summarize", return_value=digest),
@@ -40,22 +42,40 @@ class DailyDigestTextTest(unittest.TestCase):
                   patch("sys.argv", ["daily-digest.py", "--date", "2026-12-01", "--dry-run"])):
                 digest_module.main()
             fetch.assert_called_once_with({}, date(2026, 11, 30))
-            view = json.loads((root / "images/weibo-digest-2026-12-01.json").read_text())
+            view = saved[-1]["view"]
             self.assertEqual(view["sourceDate"], "2026-11-30")
             self.assertEqual(view["sections"], [{"category": "金融投资", "items": ["群友讨论股市。"]}])
-            self.assertFalse((root / "images/weibo-digest-2026-12-01.png").exists())
+            self.assertEqual(len(saved[-1]["textMessages"]), 1)
+            self.assertFalse((root / "state").exists())
 
-    def test_text_preserves_image_header_and_sections(self):
-        messages = digest_module.format_text_messages(
-            date(2026, 11, 30), "茧房建筑师协会", 348,
-            {"headline": "仅用于其他版式的标题", "items": [
-                {"category": "金融投资", "text": "讨论股市。"},
-                {"category": "健康养生", "text": "讨论咖啡因。"}]})
+    def test_text_preserves_date_range_and_sections(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "daily_digest_text.txt"
+            path.write_text("群聊日报 · $date\n$group · $count 条消息精选\n"
+                            "消息时间从 $source_date 00:00 至 $date 00:00前（北京时间）$part\n\n"
+                            "$sections\n\n依据群聊消息整理 · 投资和健康内容请自行核实\n",
+                            encoding="utf-8")
+            with patch.object(digest_module, "TEXT_TEMPLATE", path):
+                messages = digest_module.format_text_messages(
+                    date(2026, 11, 30), "茧房建筑师协会", 348,
+                    {"headline": "仅用于其他版式的标题", "items": [
+                        {"category": "金融投资", "text": "讨论股市。"},
+                        {"category": "健康养生", "text": "讨论咖啡因。"}]})
         self.assertEqual(len(messages), 1)
         self.assertIn("茧房建筑师协会 · 348 条消息精选", messages[0])
         self.assertIn("消息时间从 2026-11-29 00:00 至 2026-11-30 00:00前（北京时间）", messages[0])
         self.assertIn("【金融投资】\n• 讨论股市。\n\n【健康养生】", messages[0])
         self.assertNotIn("仅用于其他版式的标题", messages[0])
+
+    def test_text_template_can_be_edited_without_changing_script(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "daily_digest_text.txt"
+            path.write_text("$date｜$group｜$count\n$sections\n", encoding="utf-8")
+            with patch.object(digest_module, "TEXT_TEMPLATE", path):
+                messages = digest_module.format_text_messages(
+                    date(2026, 12, 1), "茧房建筑师协会", 1,
+                    {"items": [{"category": "学习提升", "text": "讨论学习方法。"}]})
+            self.assertEqual(messages, ["2026-12-01｜茧房建筑师协会｜1\n【学习提升】\n• 讨论学习方法。"])
 
     def test_active_group_retries_empty_summary(self):
         messages = [{"id": i, "at": "2026-11-30T10:00:00+08:00", "sender": "群友",

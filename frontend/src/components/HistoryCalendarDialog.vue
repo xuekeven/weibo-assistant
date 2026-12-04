@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { CloseOutlined } from '@ant-design/icons-vue'
 
-const props = defineProps<{ days: string[] }>()
+const props = defineProps<{ days: string[]; title?: string; itemLabel?: string }>()
 const emit = defineEmits<{ close: []; select: [date: string] }>()
 
 const today = new Date()
@@ -50,14 +50,14 @@ function scrollToSelectedMonth(open: boolean) {
   <div class="history-calendar-backdrop" @click.self="emit('close')" @keydown.esc="emit('close')">
     <section class="history-calendar-dialog" role="dialog" aria-modal="true" aria-labelledby="history-calendar-title">
       <header class="history-calendar-header">
-        <h3 id="history-calendar-title">选择消息日期</h3>
+        <h3 id="history-calendar-title">{{ title || '选择消息日期' }}</h3>
         <a-button type="text" class="history-calendar-close" aria-label="关闭" @click="emit('close')"><CloseOutlined /></a-button>
       </header>
       <div class="history-calendar-selects">
         <a-select v-model:value="year" aria-label="年份" size="large" class="history-calendar-select" :options="yearOptions" :list-item-height="40" popup-class-name="filter-select-dropdown" @change="changeMonth" />
         <a-select v-model:value="month" aria-label="月份" size="large" class="history-calendar-select" :options="monthOptions" :virtual="false" :list-item-height="40" popup-class-name="filter-select-dropdown history-month-dropdown" @change="changeMonth" @dropdown-visible-change="scrollToSelectedMonth" />
       </div>
-      <div class="history-calendar-grid" aria-label="有聊天记录的日期可选择">
+      <div class="history-calendar-grid" :aria-label="`有${itemLabel || '聊天记录'}的日期可选择`">
         <span v-for="weekday in weekdays" :key="weekday" class="history-calendar-weekday">{{ weekday }}</span>
         <template v-for="(cell, index) in cells" :key="index">
           <span v-if="!cell" aria-hidden="true"></span>
@@ -67,7 +67,7 @@ function scrollToSelectedMonth(open: boolean) {
             class="history-calendar-day"
             :class="{ selected: selectedDate === cell.date }"
             :disabled="!cell.available"
-            :aria-label="`${cell.date}${cell.available ? '，有聊天记录' : '，没有聊天记录'}`"
+            :aria-label="`${cell.date}${cell.available ? `，有${itemLabel || '聊天记录'}` : `，没有${itemLabel || '聊天记录'}`}`"
             @click="selectedDate = cell.date"
           >{{ cell.day }}</button>
         </template>

@@ -1,0 +1,7 @@
+【群聊日报】
+$date · $group · $count 条消息精选
+消息时间 $source_date（北京时间）$part
+
+$sections
+
+依据群聊消息整理 · 投资和健康内容请自行核实

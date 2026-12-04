@@ -31,10 +31,12 @@ type Config struct {
 	ChromeDebugPort  int
 
 	// 可选的采集范围。ID 比名称稳定，因此同时配置时优先使用 ID。
-	TargetGroupName  string
-	TargetGroupID    string
-	TargetSenderName string
-	TargetSenderID   string
+	TargetGroupName    string
+	TargetGroupID      string
+	TargetSenderName   string
+	TargetSenderID     string
+	TargetWeiboUserID  string
+	TargetWeiboTimeGap time.Duration
 
 	// 企业微信通知与 outbox worker 配置。
 	WeworkRelayURL           string
@@ -93,6 +95,8 @@ func Load(envPath string) (Config, error) {
 		TargetGroupID:            getString("TARGET_GROUP_ID", ""),
 		TargetSenderName:         getString("TARGET_SENDER_NAME", ""),
 		TargetSenderID:           getString("TARGET_SENDER_USER", ""),
+		TargetWeiboUserID:        getString("TARGET_WEIBO_USER_ID", ""),
+		TargetWeiboTimeGap:       time.Duration(readInt("TARGET_WEIBO_TIME_GAP", 20)) * time.Minute,
 		WeworkRelayURL:           strings.TrimRight(getString("WEWORK_RELAY_URL", "http://txserver.tailed5977.ts.net:5001"), "/"),
 		WeworkRelayAPIKey:        getString("WEWORK_RELAY_API_KEY", ""),
 		WeworkRelayApp:           getString("WEWORK_RELAY_APP", ""),
@@ -178,6 +182,17 @@ func (c Config) ValidateMonitor() error {
 	}
 	if c.ImageCacheTTL <= 0 || c.ImageCacheMaxItems <= 0 {
 		errs = append(errs, errors.New("image cache TTL and max items must be greater than 0"))
+	}
+	if c.TargetWeiboUserID != "" {
+		if c.TargetWeiboTimeGap <= 0 {
+			errs = append(errs, errors.New("TARGET_WEIBO_TIME_GAP must be greater than 0 minutes"))
+		}
+		for _, digit := range c.TargetWeiboUserID {
+			if digit < '0' || digit > '9' {
+				errs = append(errs, errors.New("TARGET_WEIBO_USER_ID must be a numeric UID"))
+				break
+			}
+		}
 	}
 	return errors.Join(errs...)
 }

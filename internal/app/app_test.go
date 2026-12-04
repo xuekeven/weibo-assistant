@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -43,6 +45,7 @@ func TestSystemMessageDoesNotMatchTargetSender(t *testing.T) {
 }
 
 func TestBuildTargetNotificationContent(t *testing.T) {
+	useNotificationTemplateFixtures(t)
 	location := time.FixedZone("CST", 8*60*60)
 	sentAt := time.Date(2026, 7, 9, 18, 25, 0, 0, location)
 
@@ -61,6 +64,7 @@ func TestBuildTargetNotificationContent(t *testing.T) {
 }
 
 func TestBuildTargetNotificationContentFallbacks(t *testing.T) {
+	useNotificationTemplateFixtures(t)
 	capturedAt := time.Date(2026, 7, 9, 8, 5, 0, 0, time.FixedZone("CST", 8*60*60))
 
 	content := buildTargetNotificationContent(store.Message{
@@ -72,6 +76,45 @@ func TestBuildTargetNotificationContentFallbacks(t *testing.T) {
 	want := "@1401527553 在7月9日08点05分在群里发图片："
 	if content != want {
 		t.Fatalf("notification content mismatch\nwant: %q\n got: %q", want, content)
+	}
+}
+
+func useNotificationTemplateFixtures(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "template")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"group_message.txt": "@{{.Sender}} 在{{.SentAt}}在群里发消息：\n{{.Content}}\n",
+		"group_image.txt":   "@{{.Sender}} 在{{.SentAt}}在群里发图片：\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+}
+
+func TestGroupNotificationTemplateEditsTakeEffect(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "template"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	path := filepath.Join(root, "template", "group_message.txt")
+	message := store.Message{SenderName: "tombkeeper", MessageType: "text", Content: "测试消息"}
+	for _, tt := range []struct{ source, want string }{
+		{"用户={{.Sender}}；内容={{.Content}}\n", "用户=tombkeeper；内容=测试消息"},
+		{"{{.Sender}}：{{.Content}}\n", "tombkeeper：测试消息"},
+	} {
+		if err := os.WriteFile(path, []byte(tt.source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := buildTargetNotificationContent(message); got != tt.want {
+			t.Fatalf("template result = %q, want %q", got, tt.want)
+		}
 	}
 }
 

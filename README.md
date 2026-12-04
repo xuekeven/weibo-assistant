@@ -107,6 +107,8 @@ VITE_API_BASE=http://localhost:6001 pnpm --dir frontend run dev
 
 配置企业微信中转后，monitor 启动和正常退出时会发送“微博群聊monitor已开启/已关闭”。Linux 文字消息不添加环境前缀，其他系统保留“【测试】”；图片消息不添加前缀。
 
+群聊消息的企业微信文字模板在 [`template/group_message.txt`](template/group_message.txt) 和 [`template/group_image.txt`](template/group_image.txt)。monitor 生成新通知时读取文件，修改模板无需重新编译；已入队通知保留原内容。变量和适用范围见 [`template/README.md`](template/README.md)。
+
 ## 常用配置
 
 完整字段、推荐配置值和说明见 [.env.example](./.env.example)；代码内建默认值以 `internal/config/config.go` 为准。
@@ -123,6 +125,7 @@ VITE_API_BASE=http://localhost:6001 pnpm --dir frontend run dev
 | `CHROME_DEBUG_PORT` | CDP 本机端口，默认 `9222` |
 | `TARGET_GROUP_ID` / `TARGET_GROUP_NAME` | monitor 只采集的目标群聊，同时用于环境变量默认通知规则；优先使用稳定 ID |
 | `TARGET_SENDER_USER` | 默认通知规则匹配的发送人 ID |
+| `TARGET_WEIBO_USER_ID` / `TARGET_WEIBO_TIME_GAP` | 监听该用户发布的原创和转发微博；成功后每隔指定分钟查询一次，默认 20 分钟；留空 UID 则关闭 |
 | `WEWORK_RELAY_*` | 企业微信中转地址、鉴权密钥和接收人 |
 | `HEALTH_CHECK_INTERVAL_SECONDS` | monitor 心跳间隔，默认 `60` 秒 |
 | `MONITOR_STALE_AFTER_SECONDS` | 心跳超时阈值，默认 `180` 秒 |
@@ -146,6 +149,12 @@ VITE_API_BASE=http://localhost:6001 pnpm --dir frontend run dev
 WebSocket 短时间内反复关闭或历史回溯接口失败时，monitor 会主动用微博历史接口校验会话；消息连接仍正常时，不因单独的 HTTP 鉴权失败刷新聊天页。自动补漏会越过已保存的消息，追溯到断线前本地最后一条消息。图片元数据接口返回 HTTP 403 时，同一张图会在首次失败后重试 3 次；仍返回 403 则重启 monitor。重启设置 30 分钟冷却，避免持续 403 形成循环，图片任务随后继续等待解析。
 
 “微博群聊监听中”仅表示当前群聊 WebSocket 已完成握手或确实收到消息帧；刚接入已有连接但尚未观察到消息帧时显示“微博消息连接待确认”，已观察到的连接断开时显示“微博消息连接已断开”。凌晨巡检以消息发送时间统计普通消息，系统事件不计数。服务错过 03:00 启动时会补做当天巡检；每天的完成记录保存在数据库中。
+
+## 关注用户微博发布
+
+配置 `TARGET_WEIBO_USER_ID` 后，monitor 复用当前 Chrome 登录态查询该用户的原创和转发微博。首次成功抓取保存最近记录作为基线，不推送旧帖；之后每隔 `TARGET_WEIBO_TIME_GAP` 分钟抓取，失败时每分钟重试。新帖按微博 ID 去重写入 `weibo_posts`，长微博补取全文，再由 Codex 根据 [`template/weibo_post_prompt.txt`](template/weibo_post_prompt.txt) 生成摘要，套用 [`template/weibo_post_message.txt`](template/weibo_post_message.txt) 通过现有 `WEWORK_RELAY_*` 配置发送企微。发送失败会重试，正文较长时分段发送。单条微博和 AI 输出未经市场数据核验，股票候选仅供进一步研究。
+
+侧栏把每位已采集微博的关注人作为独立条目，与群聊并列，显示微博昵称和头像。右侧展示该账号最近 100 条微博，包含原创或转发原文及已有的 AI 总结；打开时定位到最新一条，向上滚动查看旧帖。“查看历史”可按日期打开已保存微博；“微博回溯”会用当前 Chrome 登录态向更早的微博页继续抓取，每次最多 5 页，结果写入数据库，不补发历史企微通知，也不为旧微博生成 AI 总结。新微博的企微通知仍按通知模板生成 AI 总结。
 
 ## Linux 部署
 
@@ -202,9 +211,13 @@ sudo systemctl restart weibo-assistant-server.service \
 | `GET /metrics` | Prometheus 指标 |
 | `GET /api/media/image` | 通过已登录微博会话代理聊天图片，HEIC 自动转换为 JPEG |
 | `GET /api/daily-digests` | 列出已有群聊日报的日期，按日期倒序 |
-| `GET /api/daily-digests/{date}` | 查看 2026-12-01 起的结构化日报，供网页渲染文字卡片 |
-| `GET /api/daily-digests/{date}/image` | 查看 2026-11-30 及更早的日报 PNG |
-| `POST /api/daily-digests/{date}/send` | 2026-12-01 起发送文字；更早日期手动发送原有图片 |
+| `GET /api/daily-digests/{date}` | 从数据库读取结构化日报，供网页渲染文字卡片 |
+| `GET /api/weibo-posts` | 读取目标关注人的微博原文和 AI 总结状态 |
+| `GET /api/weibo-posts/authors` / `GET /api/weibo-posts/days` | 列出已采集的关注人和指定账号有微博的日期 |
+| `GET/POST /api/weibo-posts/history-sync` | 查看或提交指定账号的微博回溯任务 |
+| `POST /api/daily-digests/{date}/send` | 从数据库读取文字稿并发送企微 |
+| `GET/PUT /api/daily-digests/{date}/state` | 本机日报脚本读取或保存数据库中的摘要、卡片和文字稿 |
+| `POST /api/daily-digests/{date}/mark-sent` | 本机日报脚本在企微发送成功后记录发送状态 |
 | `GET /api/monitor/status` | monitor、登录态和最后消息状态 |
 | `POST /api/monitor/login-qr` | 重载 monitor 登录页并返回最新登录二维码 PNG；仅在登录失效时可用 |
 | `GET /api/groups` | 群聊列表 |
@@ -224,7 +237,9 @@ curl 'http://localhost:6001/api/messages?limit=50&includeRaw=false'
 
 ## 每日群聊摘要
 
-`scripts/daily-digest.py` 从本地 `server` 的完整消息导出接口读取目标群前一天（北京时间 00:00–24:00）的消息，使用 `codex exec` 归纳话题。日报日期是生成和发送的日期，例如 12 月 1 日日报对应 11 月 30 日 00:00 至 12 月 1 日 00:00 前的消息；`--date` 也指定日报日期。金融投资、健康养生、社会热点、学习提升使用固定栏目名称，有内容时展示；其他栏目按当天内容灵活增加。没有实质讨论的栏目不展示，不编造内容。普通结婚通知和祝福不进入日报。2026-12-01 起只生成结构化 JSON 和企微文字稿，网页用 HTML/CSS 卡片展示，不生成日报 PNG。文字摘要通过现有 `WEWORK_RELAY_*` 配置发送给 `WEWORK_RELAY_TOUSER`；此字段必须明确设置，脚本不会向全员发送。2026-11-30 及更早的日报仍以 PNG 显示，网页手动发送时仍发送图片。
+`scripts/daily-digest.py` 从本地 `server` 的完整消息导出接口读取目标群前一天（北京时间 00:00–24:00）的消息，使用 `codex exec` 归纳话题。日报日期是生成和发送的日期，例如 12 月 1 日日报对应 11 月 30 日 00:00 至 12 月 1 日 00:00 前的消息；`--date` 也指定日报日期。金融投资、健康养生、社会热点、学习提升使用固定栏目名称，有内容时展示；其他栏目按当天内容灵活增加。没有实质讨论的栏目不展示，不编造内容。普通结婚通知和祝福不进入日报。日报以结构化 JSON 和企微文字稿保存在数据库中，网页用 HTML/CSS 卡片展示。文字摘要通过现有 `WEWORK_RELAY_*` 配置发送给 `WEWORK_RELAY_TOUSER`；此字段必须明确设置，脚本不会向全员发送。
+
+日报的归纳规则和企微文字格式分别在 [`template/daily_digest_prompt.txt`](template/daily_digest_prompt.txt)、[`template/daily_digest_text.txt`](template/daily_digest_text.txt)，修改说明见 [`template/README.md`](template/README.md)。
 
 如果本机 Codex 需要 HTTP 代理，在 `~/.config/weibo-assistant/digest-network.env` 中设置 `http_proxy`、`https_proxy`、`all_proxy` 和 `no_proxy`；该文件由 systemd 用户服务读取，权限应为 `600`。代理应在机器启动后持续可用。
 
@@ -234,9 +249,9 @@ curl 'http://localhost:6001/api/messages?limit=50&includeRaw=false'
 python3 scripts/daily-digest.py --dry-run
 ```
 
-网页日报数据和企微文字稿保存在 `/home/xuekai/repos/weibo-assistant/pictures/weibo-daily/`，摘要和防重发标记保存在 `~/.local/state/weibo-assistant/daily-digest/`。确认 `--dry-run` 打印的文字后安装用户定时器：
+日报摘要、网页卡片数据、企微文字稿和发送记录保存在 PostgreSQL 的 `daily_digests` 表中。2026 年 12 月 1—4 日的文字日报已从旧文件导入数据库；旧图片日报不再在网页展示。确认 `--dry-run` 打印的文字后安装用户定时器：
 
-2026-11-30 及更早的图片日报可用 `python3 scripts/daily-digest.py --date YYYY-MM-DD --preview-styles` 从已保存摘要生成图片风格预览；12 月 1 日起网页日报使用文字卡片。
+网页日报使用文字卡片，不依赖 `pictures/weibo-daily/` 目录。
 
 ```bash
 install -Dm644 deploy/systemd/weibo-assistant-digest.service ~/.config/systemd/user/weibo-assistant-digest.service

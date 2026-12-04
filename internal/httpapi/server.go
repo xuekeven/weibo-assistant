@@ -34,7 +34,7 @@ type Server struct {
 	avatarClient   *http.Client
 	imageFetcher   func(context.Context, int, string, int64) ([]byte, string, error)
 	loginQRFetcher func(context.Context, int) ([]byte, error)
-	dailyDigestDir string
+	dailyDigests   dailyDigestRepository
 }
 
 func NewServer(cfg config.Config, st *store.Store, notify *notifier.WeworkClient) *Server {
@@ -47,7 +47,9 @@ func NewServer(cfg config.Config, st *store.Store, notify *notifier.WeworkClient
 		avatarClient:   newAvatarHTTPClient(),
 		imageFetcher:   browser.FetchAuthenticatedImage,
 		loginQRFetcher: browser.RefreshLoginPageAndCaptureQRCode,
-		dailyDigestDir: "/home/xuekai/repos/weibo-assistant/pictures/weibo-daily",
+	}
+	if st != nil {
+		s.dailyDigests = st
 	}
 	s.routes()
 	return s
@@ -73,11 +75,18 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/media/avatar", s.handleAvatar)
 	s.mux.HandleFunc("GET /api/media/image", s.handleImage)
 	s.mux.HandleFunc("GET /api/daily-digests", s.handleListDailyDigests)
-	s.mux.HandleFunc("GET /api/daily-digests/{date}/image", s.handleDailyDigestImage)
+	s.mux.HandleFunc("GET /api/daily-digests/{date}/state", s.handleGetDailyDigestState)
+	s.mux.HandleFunc("PUT /api/daily-digests/{date}/state", s.handlePutDailyDigestState)
+	s.mux.HandleFunc("POST /api/daily-digests/{date}/mark-sent", s.handleMarkDailyDigestSent)
 	s.mux.HandleFunc("GET /api/daily-digests/{date}", s.handleDailyDigestView)
 	s.mux.HandleFunc("POST /api/daily-digests/{date}/send", s.handleSendDailyDigest)
 	s.mux.HandleFunc("GET /api/groups", s.handleListGroups)
 	s.mux.HandleFunc("GET /api/users", s.handleListUsers)
+	s.mux.HandleFunc("GET /api/weibo-posts", s.handleListWatchedWeiboPosts)
+	s.mux.HandleFunc("GET /api/weibo-posts/authors", s.handleListWatchedWeiboAuthors)
+	s.mux.HandleFunc("GET /api/weibo-posts/days", s.handleListWatchedWeiboPostDays)
+	s.mux.HandleFunc("GET /api/weibo-posts/history-sync", s.handleGetWeiboPostBackfill)
+	s.mux.HandleFunc("POST /api/weibo-posts/history-sync", s.handleCreateWeiboPostBackfill)
 	s.mux.HandleFunc("GET /api/messages", s.handleListMessages)
 	s.mux.HandleFunc("POST /api/messages", s.handleCreateMessage)
 	s.mux.HandleFunc("GET /api/messages/{id}", s.handleGetMessage)
@@ -123,10 +132,112 @@ func (s *Server) handleAppConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
-		"targetSenderId": s.cfg.TargetSenderID,
-		"currentUserId":  currentUserID,
-		"weiboChatUrl":   s.cfg.WeiboChatURL,
+		"targetSenderId":    s.cfg.TargetSenderID,
+		"targetWeiboUserId": s.cfg.TargetWeiboUserID,
+		"currentUserId":     currentUserID,
+		"weiboChatUrl":      s.cfg.WeiboChatURL,
 	})
+}
+
+func (s *Server) handleListWatchedWeiboPosts(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
+		return
+	}
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" {
+		uid = s.cfg.TargetWeiboUserID
+	}
+	if uid == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []store.WatchedWeiboPost{}})
+		return
+	}
+	day := r.URL.Query().Get("date")
+	if day != "" && !validDigestDate(day) {
+		writeError(w, http.StatusBadRequest, errors.New("invalid date"))
+		return
+	}
+	posts, err := s.store.ListWatchedWeiboPosts(r.Context(), uid, day, 100)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"items": posts})
+}
+
+func (s *Server) handleListWatchedWeiboAuthors(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
+		return
+	}
+	authors, err := s.store.ListWatchedWeiboAuthors(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"items": authors})
+}
+
+func (s *Server) handleListWatchedWeiboPostDays(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
+		return
+	}
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" {
+		writeError(w, http.StatusBadRequest, errors.New("authorUid is required"))
+		return
+	}
+	days, err := s.store.ListWatchedWeiboPostDays(r.Context(), uid)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"days": days})
+}
+
+func (s *Server) handleGetWeiboPostBackfill(w http.ResponseWriter, r *http.Request) {
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" {
+		writeError(w, http.StatusBadRequest, errors.New("authorUid is required"))
+		return
+	}
+	job, err := s.store.GetWeiboPostBackfill(r.Context(), uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (s *Server) handleCreateWeiboPostBackfill(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+		writeError(w, http.StatusForbidden, errors.New("仅允许从页面发起微博回溯"))
+		return
+	}
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" {
+		writeError(w, http.StatusBadRequest, errors.New("authorUid is required"))
+		return
+	}
+	job, err := s.store.QueueWeiboPostBackfill(r.Context(), uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
 }
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {

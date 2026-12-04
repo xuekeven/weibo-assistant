@@ -139,6 +139,22 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 		weworkEnabled,
 	)
 	historyTarget := &historyPageTarget{}
+	if strings.TrimSpace(cfg.TargetWeiboUserID) != "" {
+		watchCtx, cancelWatch := context.WithCancel(ctx)
+		watchDone := make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			pollDone := make(chan struct{})
+			backfillDone := make(chan struct{})
+			go func() { defer close(pollDone); runWeiboPostPoller(watchCtx, cfg, st, historyTarget) }()
+			go func() { defer close(backfillDone); runWeiboPostBackfillWorker(watchCtx, st, historyTarget) }()
+			runWeiboPostNotificationWorker(watchCtx, cfg, st, notifier.NewWeworkClient(
+				cfg.WeworkRelayURL, cfg.WeworkRelayAPIKey, cfg.WeworkRelayApp, cfg.WeworkRelayToUser))
+			<-pollDone
+			<-backfillDone
+		}()
+		defer func() { cancelWatch(); <-watchDone }()
+	}
 	disconnects := &disconnectWindow{}
 	var targetGroup store.Group
 	if strings.TrimSpace(cfg.TargetGroupID) != "" {
@@ -644,22 +660,26 @@ func buildTargetNotificationContent(message store.Message) string {
 	} else if !message.CapturedAt.IsZero() {
 		sentAt = message.CapturedAt.Format("1月2日15点04分")
 	}
+	sender := fallbackText(message.SenderName, message.WeiboSenderID)
 	if strings.EqualFold(strings.TrimSpace(message.MessageType), "image") {
-		return fmt.Sprintf("@%s 在%s在群里发图片：",
-			fallbackText(message.SenderName, message.WeiboSenderID),
-			sentAt,
-		)
+		content, err := renderNotificationTemplate("group_image.txt", notificationTemplateData{Sender: sender, SentAt: sentAt})
+		if err == nil {
+			return content
+		}
+		slog.Warn("render group image notification template failed", "error", err)
+		return fmt.Sprintf("@%s 在%s在群里发图片：", sender, sentAt)
 	}
 	content := strings.TrimSpace(message.Content)
 	if content == "" {
 		content = fmt.Sprintf("[%s]", message.MessageType)
 	}
 	content = truncateRunes(content, 1500)
-	return fmt.Sprintf("@%s 在%s在群里发消息：\n%s",
-		fallbackText(message.SenderName, message.WeiboSenderID),
-		sentAt,
-		content,
-	)
+	formatted, err := renderNotificationTemplate("group_message.txt", notificationTemplateData{Sender: sender, SentAt: sentAt, Content: content})
+	if err == nil {
+		return formatted
+	}
+	slog.Warn("render group message notification template failed", "error", err)
+	return fmt.Sprintf("@%s 在%s在群里发消息：\n%s", sender, sentAt, content)
 }
 
 func truncateRunes(value string, limit int) string {

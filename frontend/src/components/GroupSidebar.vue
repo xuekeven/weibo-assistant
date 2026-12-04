@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { DownOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons-vue'
-import { avatarDisplayURL, type Group, type MonitorStatus } from '../api'
+import { avatarDisplayURL, type Group, type MonitorStatus, type WatchedWeiboAuthor } from '../api'
 import { avatarColor, formatTime, initials } from '../utils/presentation'
 
 defineProps<{
   visibleGroups: Group[]
+  watchedAuthors: WatchedWeiboAuthor[]
   selectedGroupId: number | null
+  selectedAuthorUid: string
   loading: boolean
   monitor: MonitorStatus | null
   monitorTone: string
@@ -21,12 +23,13 @@ const monitorExpanded = defineModel<boolean>('monitorExpanded', { required: true
 defineEmits<{
   refresh: []
   select: [group: Group]
+  selectAuthor: [author: WatchedWeiboAuthor]
   resize: [event: PointerEvent]
 }>()
 </script>
 
 <template>
-  <aside class="group-pane" aria-label="群聊列表">
+  <aside class="group-pane" aria-label="群聊与关注人列表">
     <div class="pane-head">
       <div>
         <h1>微博助手</h1>
@@ -54,7 +57,7 @@ defineEmits<{
     </button>
 
     <div class="group-search">
-      <a-input v-model:value="groupQuery" size="large" placeholder="搜索群聊" aria-label="搜索群聊" class="group-search-input"><template #prefix><SearchOutlined /></template></a-input>
+      <a-input v-model:value="groupQuery" size="large" placeholder="搜索群聊或关注的人" aria-label="搜索群聊或关注的人" class="group-search-input"><template #prefix><SearchOutlined /></template></a-input>
     </div>
 
     <div class="group-list">
@@ -73,9 +76,15 @@ defineEmits<{
           :title="`${unreadByGroup[group.id]} 条未读消息`"
         />
       </button>
-      <div v-if="!loading && visibleGroups.length === 0" class="sidebar-empty">
-        <strong>{{ groupQuery ? '没有匹配的群聊' : '还没有群聊' }}</strong>
-        <span>{{ groupQuery ? '尝试更换关键词。' : 'monitor 采集到消息后会自动显示在这里。' }}</span>
+      <button v-for="author in watchedAuthors" :key="`author-${author.uid}`" class="group-row" :class="{ active: author.uid === selectedAuthorUid }" type="button" @click="$emit('selectAuthor', author)">
+        <img v-if="author.avatarUrl" class="avatar" :src="avatarDisplayURL(author.avatarUrl)" alt="" referrerpolicy="no-referrer" />
+        <span v-else class="avatar" :style="{ backgroundColor: avatarColor(author.uid) }">{{ initials(author.name) }}</span>
+        <span class="group-copy"><strong>{{ author.name }}</strong><span>{{ author.postCount }} 条微博 · 原创与转发</span></span>
+        <time>{{ formatTime(author.lastPostAt, { seconds: false }) }}</time>
+      </button>
+      <div v-if="!loading && visibleGroups.length === 0 && watchedAuthors.length === 0" class="sidebar-empty">
+        <strong>{{ groupQuery ? '没有匹配的结果' : '还没有内容' }}</strong>
+        <span>{{ groupQuery ? '尝试更换关键词。' : '采集到消息或微博后会显示在这里。' }}</span>
         <button v-if="groupQuery" type="button" @click="groupQuery = ''">清空搜索</button>
         <button v-else type="button" @click="$emit('refresh')">重新加载</button>
       </div>

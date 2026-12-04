@@ -39,6 +39,61 @@ export type Group = {
   updatedAt: string
 }
 
+export type WatchedWeiboPost = {
+  id: number
+  weiboPostId: string
+  authorUid: string
+  authorName: string
+  avatarUrl: string
+  content: string
+  publishedAt: string
+  isRepost: boolean
+  repostedAuthorName?: string
+  repostedContent?: string
+  url: string
+  aiSummary?: string
+  aiSummaryStatus: 'pending' | 'processing' | 'retry' | 'completed' | 'failed' | 'not_requested'
+}
+
+export type WatchedWeiboAuthor = {
+  uid: string
+  name: string
+  avatarUrl: string
+  lastPostAt: string
+  postCount: number
+}
+
+export type WeiboPostBackfill = {
+  authorUid: string
+  status: 'idle' | 'pending' | 'running' | 'complete' | 'exhausted' | 'failed'
+  nextPage: number
+  lastError?: string
+}
+
+export function listWatchedWeiboAuthors() {
+  return request<{ items: WatchedWeiboAuthor[] }>('/api/weibo-posts/authors')
+}
+
+export function listWatchedWeiboPosts(authorUid: string, date = '') {
+  const query = new URLSearchParams({ authorUid })
+  if (date) query.set('date', date)
+  return request<{ items: WatchedWeiboPost[] }>(`/api/weibo-posts?${query}`)
+}
+
+export function listWatchedWeiboPostDays(authorUid: string) {
+  return request<{ days: string[] }>(`/api/weibo-posts/days?${new URLSearchParams({ authorUid })}`)
+}
+
+export function getWeiboPostBackfill(authorUid: string) {
+  return request<WeiboPostBackfill>(`/api/weibo-posts/history-sync?${new URLSearchParams({ authorUid })}`)
+}
+
+export function startWeiboPostBackfill(authorUid: string) {
+  return request<WeiboPostBackfill>(`/api/weibo-posts/history-sync?${new URLSearchParams({ authorUid })}`, {
+    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  })
+}
+
 export type User = {
   id: number
   weiboUserId?: string
@@ -338,10 +393,6 @@ export function sendDailyDigest(date: string) {
     method: 'POST',
     headers: { 'X-Requested-With': 'XMLHttpRequest' }
   }, 100_000)
-}
-
-export function dailyDigestImageURL(date: string, version?: number) {
-  return `${API_BASE}/api/daily-digests/${encodeURIComponent(date)}/image${version ? `?v=${version}` : ''}`
 }
 
 export function resolveMessageMedia(id: number) {

@@ -7,6 +7,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import GroupSidebar from './components/GroupSidebar.vue'
 import HistoryCalendarDialog from './components/HistoryCalendarDialog.vue'
 import DailyDigestDialog from './components/DailyDigestDialog.vue'
+import WatchedPostsView from './components/WatchedPostsView.vue'
 import MessageFilters from './components/MessageFilters.vue'
 import MessageItem from './components/MessageItem.vue'
 import type { ManagementTab, MessageExportRequest, RuleForm } from './components/ManagementCenter.vue'
@@ -33,6 +34,7 @@ import {
   getMonitorStatus,
   refreshMonitorLoginQRCode,
   listGroups,
+  listWatchedWeiboAuthors,
   listMessages,
   listNotificationEvents,
   listNotificationOutbox,
@@ -51,7 +53,8 @@ import {
   type NotificationOutboxItem,
   type NotificationRule,
   type RealtimeEvent,
-  type User
+  type User,
+  type WatchedWeiboAuthor
 } from './api'
 
 const HistorySyncDialog = defineAsyncComponent(() => import('./components/HistorySyncDialog.vue'))
@@ -60,6 +63,7 @@ const MessageDetail = defineAsyncComponent(() => import('./components/MessageDet
 const RuleDialog = defineAsyncComponent(() => import('./components/RuleDialog.vue'))
 
 const groups = ref<Group[]>([])
+const watchedAuthors = ref<WatchedWeiboAuthor[]>([])
 const messages = ref<Message[]>([])
 const notifications = ref<NotificationEvent[]>([])
 const notificationRules = ref<NotificationRule[]>([])
@@ -70,6 +74,8 @@ const dailyMessageStats = ref<DailyMessageStats>({ today: 0, yesterday: 0 })
 const users = ref<User[]>([])
 const monitor = ref<MonitorStatus | null>(null)
 const selectedGroupId = ref<number | null>(null)
+const activeView = ref<'group' | 'posts'>('group')
+const selectedAuthorUid = ref('')
 const groupQuery = ref('')
 const query = ref('')
 const selectedSenderIds = ref<string[]>([])
@@ -310,6 +316,12 @@ const visibleGroups = computed(() => {
   })
 })
 
+const visibleAuthors = computed(() => {
+  const keyword = groupQuery.value.trim().toLowerCase()
+  return watchedAuthors.value.filter((author) => !keyword || author.name.toLowerCase().includes(keyword) || author.uid.includes(keyword))
+})
+const selectedAuthor = computed(() => watchedAuthors.value.find((author) => author.uid === selectedAuthorUid.value) || null)
+
 const hasActiveFilters = computed(() => {
   return Boolean(query.value.trim() || selectedSenderIds.value.length || timeRange.value !== 'all')
 })
@@ -388,8 +400,9 @@ async function refreshAll() {
 
 async function runRefresh() {
   error.value = ''
-  const [groupResult, statusResult, notificationResult, userResult, ruleResult, outboxResult, readinessResult, configResult] = await Promise.all([
+  const [groupResult, authorResult, statusResult, notificationResult, userResult, ruleResult, outboxResult, readinessResult, configResult] = await Promise.all([
     listGroups(),
+    listWatchedWeiboAuthors().catch(() => ({ items: [] as WatchedWeiboAuthor[] })),
     getMonitorStatus(),
     listNotificationEvents(),
     listUsers(),
@@ -400,6 +413,7 @@ async function runRefresh() {
   ])
 
   groups.value = (groupResult.items || []).map(sanitizeGroup)
+  watchedAuthors.value = authorResult.items || []
   monitor.value = statusResult
   notifications.value = notificationResult.items || []
   users.value = userResult.items || []
@@ -574,6 +588,7 @@ async function clearFilter(key: string) {
 }
 
 async function selectGroup(group: Group) {
+  activeView.value = 'group'
   historyDayRequests.invalidate()
   historyCalendarRequests.invalidate()
   historyCalendarOpen.value = false
@@ -597,6 +612,12 @@ async function selectGroup(group: Group) {
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   }
+}
+
+function selectWatchedAuthor(author: WatchedWeiboAuthor) {
+  selectedAuthorUid.value = author.uid
+  activeView.value = 'posts'
+  mobileSidebarOpen.value = false
 }
 
 function loadHistoryDays(groupID: number, refresh = false): Promise<string[]> {
@@ -1466,7 +1487,9 @@ onUnmounted(() => {
       v-model:group-query="groupQuery"
       v-model:monitor-expanded="monitorExpanded"
       :visible-groups="visibleGroups"
-      :selected-group-id="selectedGroupId"
+      :watched-authors="visibleAuthors"
+      :selected-group-id="activeView === 'group' ? selectedGroupId : null"
+      :selected-author-uid="activeView === 'posts' ? selectedAuthorUid : ''"
       :loading="loading"
       :monitor="monitor"
       :monitor-tone="monitorTone"
@@ -1476,10 +1499,12 @@ onUnmounted(() => {
       :unread-by-group="unreadByGroup"
       @refresh="refreshAll"
       @select="selectGroup"
+      @select-author="selectWatchedAuthor"
       @resize="startSidebarResize"
     />
 
-    <section class="chat-pane" :class="{ 'mobile-header-collapsed': !mobileHeaderExpanded }">
+    <WatchedPostsView v-if="activeView === 'posts' && selectedAuthor" :key="selectedAuthor.uid" :author="selectedAuthor" @open-sidebar="openMobileSidebar" />
+    <section v-else class="chat-pane" :class="{ 'mobile-header-collapsed': !mobileHeaderExpanded }">
       <header class="chat-head">
         <div>
           <a-button class="mobile-menu-button" aria-label="打开群聊列表" @click="openMobileSidebar"><MenuOutlined /></a-button>
@@ -1642,7 +1667,6 @@ onUnmounted(() => {
     <DailyDigestDialog
       v-if="dailyDigestOpen"
       @close="dailyDigestOpen = false"
-      @preview="previewImageURL = $event"
     />
 
     <ManagementCenter
