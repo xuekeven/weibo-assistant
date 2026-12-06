@@ -110,7 +110,6 @@ async function loadOlderMonths(event: Event) {
       <header class="daily-digest-header">
         <div>
           <h3 id="daily-digest-title">每日总结</h3>
-          <p>选择日期查看群聊日报</p>
         </div>
         <a-button type="text" class="daily-digest-close" aria-label="关闭" @click="emit('close')"><CloseOutlined /></a-button>
       </header>

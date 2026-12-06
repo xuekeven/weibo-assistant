@@ -85,6 +85,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/weibo-posts", s.handleListWatchedWeiboPosts)
 	s.mux.HandleFunc("GET /api/weibo-posts/authors", s.handleListWatchedWeiboAuthors)
 	s.mux.HandleFunc("GET /api/weibo-posts/days", s.handleListWatchedWeiboPostDays)
+	s.mux.HandleFunc("GET /api/weibo-posts/poll", s.handleGetWeiboPostPoll)
+	s.mux.HandleFunc("POST /api/weibo-posts/poll", s.handleCreateWeiboPostPoll)
+	s.mux.HandleFunc("POST /api/weibo-posts/{id}/reanalyze", s.handleReanalyzeWeiboPost)
 	s.mux.HandleFunc("GET /api/weibo-posts/history-sync", s.handleGetWeiboPostBackfill)
 	s.mux.HandleFunc("POST /api/weibo-posts/history-sync", s.handleCreateWeiboPostBackfill)
 	s.mux.HandleFunc("GET /api/messages", s.handleListMessages)
@@ -166,6 +169,56 @@ func (s *Server) handleListWatchedWeiboPosts(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"items": posts})
 }
 
+func (s *Server) handleGetWeiboPostPoll(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
+		return
+	}
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" || uid != s.cfg.TargetWeiboUserID {
+		writeError(w, http.StatusBadRequest, errors.New("invalid authorUid"))
+		return
+	}
+	poll, err := s.store.GetWeiboPostPoll(r.Context(), uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, poll)
+}
+
+func (s *Server) handleCreateWeiboPostPoll(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
+		return
+	}
+	if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+		writeError(w, http.StatusForbidden, errors.New("仅允许从页面发起微博轮询"))
+		return
+	}
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" || uid != s.cfg.TargetWeiboUserID {
+		writeError(w, http.StatusBadRequest, errors.New("invalid authorUid"))
+		return
+	}
+	poll, err := s.store.QueueWeiboPostPoll(r.Context(), uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusAccepted, poll)
+}
+
 func (s *Server) handleListWatchedWeiboAuthors(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
 		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
@@ -197,6 +250,41 @@ func (s *Server) handleListWatchedWeiboPostDays(w http.ResponseWriter, r *http.R
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"days": days})
+}
+
+func (s *Server) handleReanalyzeWeiboPost(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+		writeError(w, http.StatusForbidden, errors.New("仅允许从页面发起重新分析"))
+		return
+	}
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, errors.New("database unavailable"))
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, errors.New("invalid post id"))
+		return
+	}
+	uid := strings.TrimSpace(r.URL.Query().Get("authorUid"))
+	if uid == "" {
+		writeError(w, http.StatusBadRequest, errors.New("authorUid is required"))
+		return
+	}
+	queued, err := s.store.QueueWeiboPostReanalysis(r.Context(), id, uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !queued {
+		writeError(w, http.StatusConflict, errors.New("这条微博正在等待或进行分析"))
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
 }
 
 func (s *Server) handleGetWeiboPostBackfill(w http.ResponseWriter, r *http.Request) {

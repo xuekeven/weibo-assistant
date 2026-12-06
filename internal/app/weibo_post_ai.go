@@ -17,7 +17,18 @@ import (
 	"github.com/xuekeven/weibo-assistant/internal/store"
 )
 
-const weiboPostAISchema = `{"type":"object","properties":{"industries":{"type":"array","items":{"type":"string"}},"stocks":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"ticker":{"type":"string"},"reason":{"type":"string"}},"required":["name","ticker","reason"],"additionalProperties":false}},"risks":{"type":"string"}},"required":["industries","stocks","risks"],"additionalProperties":false}`
+const weiboPostAISchema = `{"type":"object","properties":{"industries":{"type":"array","items":{"type":"string"}},"stocks":{"type":"array","items":{"type":"object","properties":{"market":{"type":"string","enum":["美股","A股"]},"kind":{"type":"string","enum":["个股","ETF"]},"name":{"type":"string"},"ticker":{"type":"string"},"reason":{"type":"string"}},"required":["market","kind","name","ticker","reason"],"additionalProperties":false}}},"required":["industries","stocks"],"additionalProperties":false}`
+
+type weiboPostAIResult struct {
+	Industries []string `json:"industries"`
+	Stocks     []struct {
+		Market string `json:"market"`
+		Kind   string `json:"kind"`
+		Name   string `json:"name"`
+		Ticker string `json:"ticker"`
+		Reason string `json:"reason"`
+	} `json:"stocks"`
+}
 
 func summarizeWeiboPost(ctx context.Context, job store.WeiboPostNotification) (string, error) {
 	promptPath, err := notificationTemplatePath("weibo_post_prompt.txt")
@@ -73,49 +84,50 @@ func summarizeWeiboPost(ctx context.Context, job store.WeiboPostNotification) (s
 	if err != nil {
 		return "", err
 	}
-	var result struct {
-		Industries []string `json:"industries"`
-		Stocks     []struct {
-			Name   string `json:"name"`
-			Ticker string `json:"ticker"`
-			Reason string `json:"reason"`
-		} `json:"stocks"`
-		Risks string `json:"risks"`
-	}
+	var result weiboPostAIResult
 	if err := json.Unmarshal(answer, &result); err != nil {
 		return "", err
 	}
+	return formatWeiboPostAIResult(result), nil
+}
+
+func formatWeiboPostAIResult(result weiboPostAIResult) string {
 	industries := make([]string, 0, len(result.Industries))
 	for _, industry := range result.Industries {
 		if industry = strings.TrimSpace(industry); industry != "" {
 			industries = append(industries, industry)
 		}
 	}
-	industryText := "没有明确相关行业。"
-	if len(industries) > 0 {
-		industryText = strings.Join(industries, "、")
+	lines := []string{"相关行业："}
+	if len(industries) == 0 {
+		lines[0] += "无"
+	} else {
+		for _, industry := range industries {
+			lines = append(lines, "- "+industry)
+		}
 	}
-	lines := []string{"相关行业：" + industryText}
 	var stockLines []string
+	stockCounts := make(map[string]int)
 	for _, stock := range result.Stocks {
-		if strings.TrimSpace(stock.Name) == "" || strings.TrimSpace(stock.Ticker) == "" || strings.TrimSpace(stock.Reason) == "" {
+		if (stock.Market != "美股" && stock.Market != "A股") || (stock.Kind != "个股" && stock.Kind != "ETF") ||
+			strings.TrimSpace(stock.Name) == "" || strings.TrimSpace(stock.Ticker) == "" || strings.TrimSpace(stock.Reason) == "" {
 			continue
 		}
-		stockLines = append(stockLines, fmt.Sprintf("• %s（%s）：%s", stock.Name, stock.Ticker, stock.Reason))
-		if len(stockLines) == 3 {
+		category := stock.Market + stock.Kind
+		if stockCounts[category] >= 2 {
+			continue
+		}
+		stockCounts[category]++
+		stockLines = append(stockLines, fmt.Sprintf("- %s%s：%s（%s）—%s", stock.Market, stock.Kind, stock.Name, stock.Ticker, stock.Reason))
+		if len(stockLines) == 8 {
 			break
 		}
 	}
 	if len(stockLines) == 0 {
-		lines = append(lines, "股票候选：原文信息不足，暂不提出买入候选。")
+		lines = append(lines, "股票候选：无")
 	} else {
 		lines = append(lines, "股票候选：")
 		lines = append(lines, stockLines...)
 	}
-	risk := strings.TrimSpace(result.Risks)
-	if risk == "" {
-		risk = "仅依据微博原文，尚未核验基本面、估值、行情与适合自己的风险承受能力。"
-	}
-	lines = append(lines, "风险与待核验："+risk)
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n")
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDownOutlined, CalendarOutlined, DownOutlined, ExportOutlined, FileImageOutlined, HistoryOutlined, MenuOutlined, NotificationOutlined, UpOutlined } from '@ant-design/icons-vue'
+import { CalendarOutlined, DownOutlined, ExportOutlined, FileImageOutlined, MenuOutlined, NotificationOutlined, UpOutlined } from '@ant-design/icons-vue'
 import { message as antMessage, theme as designTheme } from 'ant-design-vue'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import dayjs, { type Dayjs } from 'dayjs'
@@ -10,6 +10,7 @@ import DailyDigestDialog from './components/DailyDigestDialog.vue'
 import WatchedPostsView from './components/WatchedPostsView.vue'
 import MessageFilters from './components/MessageFilters.vue'
 import MessageItem from './components/MessageItem.vue'
+import ScrollToLatestButton from './components/ScrollToLatestButton.vue'
 import type { ManagementTab, MessageExportRequest, RuleForm } from './components/ManagementCenter.vue'
 import { useTheme } from './composables/useTheme'
 import { useRealtimeConnection } from './composables/useRealtimeConnection'
@@ -145,9 +146,17 @@ const themeOptions = [
 const antTheme = computed(() => ({
   algorithm: isDark.value ? designTheme.darkAlgorithm : designTheme.defaultAlgorithm,
   token: {
-    colorPrimary: isDark.value ? '#58b995' : '#17785d',
-    borderRadius: 7,
-    fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
+    colorPrimary: isDark.value ? '#90b4ff' : '#1746a2',
+    colorInfo: isDark.value ? '#90b4ff' : '#1746a2',
+    colorSuccess: isDark.value ? '#78c9a5' : '#23845f',
+    colorWarning: isDark.value ? '#f4b189' : '#c36a39',
+    colorError: isDark.value ? '#ff9b88' : '#c4513c',
+    colorText: isDark.value ? '#eee8df' : '#202521',
+    colorTextSecondary: isDark.value ? '#b9b2a9' : '#6f756e',
+    colorBorder: isDark.value ? '#51483e' : '#e3dacd',
+    colorBgContainer: isDark.value ? '#2b2927' : '#fffaf2',
+    borderRadius: 10,
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif'
   }
 }))
 
@@ -1177,6 +1186,11 @@ function openHistoryDialog() {
   historyDialogOpen.value = true
 }
 
+function openHistoryDialogFromManagement() {
+  showNotifications.value = false
+  openHistoryDialog()
+}
+
 async function submitHistorySync() {
   if (!selectedGroupId.value || !historyFrom.value) return
   historySubmitting.value = true
@@ -1527,15 +1541,8 @@ onUnmounted(() => {
         <div class="head-actions">
           <a-select v-model:value="themePreference" class="theme-select" aria-label="外观主题"
             :options="themeOptions" popup-class-name="filter-select-dropdown" />
-          <a-button :disabled="!selectedGroup" aria-label="查看历史" title="查看历史" @click="openHistoryCalendar"><CalendarOutlined />查看历史</a-button>
           <a-button aria-label="每日总结" title="每日总结" @click="dailyDigestOpen = true"><FileImageOutlined />每日总结</a-button>
-          <a-button
-            :loading="historySyncProgressing"
-            :disabled="!selectedGroup || historySyncActive"
-            aria-label="消息回溯"
-            title="消息回溯"
-            @click="openHistoryDialog"
-          ><HistoryOutlined />{{ historySyncActive ? (historySyncProgressing ? '回溯中' : '回溯暂停') : '消息回溯' }}</a-button>
+          <a-button :disabled="!selectedGroup" aria-label="查看历史" title="查看历史" @click="openHistoryCalendar"><CalendarOutlined />查看历史</a-button>
           <a-badge :count="actionableNotificationCount" :overflow-count="99">
             <a-button aria-label="管理中心" title="管理中心" @click="toggleManagementCenter"><NotificationOutlined />管理中心</a-button>
           </a-badge>
@@ -1636,15 +1643,11 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <button
+      <ScrollToLatestButton
         v-if="!autoFollowMessages && orderedMessages.length > 0"
-        class="jump-bottom"
-        type="button"
+        :label="locatedContextMessageId !== null ? (newMessageCount > 0 ? `${newMessageCount} 条新消息 · 返回最新` : '返回最新消息') : (newMessageCount > 0 ? `${newMessageCount} 条新消息` : '回到底部')"
         @click="returnToLatestMessages"
-      >
-        <span>{{ locatedContextMessageId !== null ? (newMessageCount > 0 ? `${newMessageCount} 条新消息 · 返回最新` : '返回最新消息') : (newMessageCount > 0 ? `${newMessageCount} 条新消息` : '回到底部') }}</span>
-        <ArrowDownOutlined class="jump-bottom-icon" aria-hidden="true" />
-      </button>
+      />
     </section>
 
     <HistorySyncDialog
@@ -1691,7 +1694,7 @@ onUnmounted(() => {
       @edit-rule="editRule"
       @remove-rule="removeRule"
       @export="exportMessages"
-      @open-history="openHistoryDialog"
+      @open-history="openHistoryDialogFromManagement"
     />
 
     <RuleDialog

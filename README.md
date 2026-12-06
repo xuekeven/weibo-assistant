@@ -154,6 +154,8 @@ WebSocket 短时间内反复关闭或历史回溯接口失败时，monitor 会�
 
 配置 `TARGET_WEIBO_USER_ID` 后，monitor 复用当前 Chrome 登录态查询该用户的原创和转发微博。首次成功抓取保存最近记录作为基线，不推送旧帖；之后每隔 `TARGET_WEIBO_TIME_GAP` 分钟抓取，失败时每分钟重试。新帖按微博 ID 去重写入 `weibo_posts`，长微博补取全文，再由 Codex 根据 [`template/weibo_post_prompt.txt`](template/weibo_post_prompt.txt) 生成摘要，套用 [`template/weibo_post_message.txt`](template/weibo_post_message.txt) 通过现有 `WEWORK_RELAY_*` 配置发送企微。发送失败会重试，正文较长时分段发送。单条微博和 AI 输出未经市场数据核验，股票候选仅供进一步研究。
 
+微博卡片上的“重新生成分析”会为该条微博重新排队 AI 分析，完成后替换页面中的分析内容；已发送的企微通知不会重复发送。
+
 侧栏把每位已采集微博的关注人作为独立条目，与群聊并列，显示微博昵称和头像。右侧展示该账号最近 100 条微博，包含原创或转发原文及已有的 AI 总结；打开时定位到最新一条，向上滚动查看旧帖。“查看历史”可按日期打开已保存微博；“微博回溯”会用当前 Chrome 登录态向更早的微博页继续抓取，每次最多 5 页，结果写入数据库，不补发历史企微通知，也不为旧微博生成 AI 总结。新微博的企微通知仍按通知模板生成 AI 总结。
 
 ## Linux 部署

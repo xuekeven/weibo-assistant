@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,20 +18,31 @@ import (
 )
 
 func runWeiboPostPoller(ctx context.Context, cfg config.Config, st *store.Store, target *historyPageTarget) {
-	ticker := time.NewTicker(time.Minute)
+	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	nextPoll := time.Time{}
 	for {
-		if targetURL := target.Get(); targetURL != "" && !time.Now().Before(nextPoll) {
-			pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-			count, err := pollWeiboPosts(pollCtx, cfg, st, targetURL)
-			cancel()
-			if err != nil {
-				slog.Warn("poll watched Weibo posts failed", "uid", cfg.TargetWeiboUserID, "error", err)
-				nextPoll = time.Now().Add(time.Minute)
-			} else {
-				slog.Info("watched Weibo posts checked", "uid", cfg.TargetWeiboUserID, "newPosts", count)
-				nextPoll = time.Now().Add(cfg.TargetWeiboTimeGap)
+		if targetURL := target.Get(); targetURL != "" {
+			manual, err := st.ClaimWeiboPostPoll(ctx, cfg.TargetWeiboUserID)
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("claim manual Weibo poll failed", "error", err)
+			}
+			if manual || !time.Now().Before(nextPoll) {
+				pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+				count, err := pollWeiboPosts(pollCtx, cfg, st, targetURL)
+				cancel()
+				if manual {
+					if completeErr := st.CompleteWeiboPostPoll(ctx, cfg.TargetWeiboUserID, count, err); completeErr != nil {
+						slog.Error("record manual Weibo poll completion failed", "error", completeErr)
+					}
+				}
+				if err != nil {
+					slog.Warn("poll watched Weibo posts failed", "uid", cfg.TargetWeiboUserID, "error", err)
+					nextPoll = time.Now().Add(time.Minute)
+				} else {
+					slog.Info("watched Weibo posts checked", "uid", cfg.TargetWeiboUserID, "newPosts", count)
+					nextPoll = time.Now().Add(cfg.TargetWeiboTimeGap)
+				}
 			}
 		}
 		select {
@@ -132,8 +144,18 @@ func pollWeiboPosts(ctx context.Context, cfg config.Config, st *store.Store, tar
 			break
 		}
 	}
+	sortWeiboPostsOldestFirst(all)
 	return st.SaveWeiboPostBatch(ctx, cfg.TargetWeiboUserID, all,
 		cfg.WeworkRelayURL != "" && cfg.WeworkRelayAPIKey != "")
+}
+
+func sortWeiboPostsOldestFirst(posts []store.WeiboPostParams) {
+	sort.Slice(posts, func(i, j int) bool {
+		if posts[i].PublishedAt.Equal(posts[j].PublishedAt) {
+			return posts[i].PostID < posts[j].PostID
+		}
+		return posts[i].PublishedAt.Before(posts[j].PublishedAt)
+	})
 }
 
 func runWeiboPostNotificationWorker(ctx context.Context, cfg config.Config, st *store.Store, client *notifier.WeworkClient) {
@@ -207,7 +229,8 @@ func deliverWeiboPostNotification(ctx context.Context, st *store.Store, client *
 		}
 		message, err = renderNotificationTemplate("weibo_post_message.txt", notificationTemplateData{
 			Author: firstText(job.AuthorName, job.AuthorUID), Original: weiboPostOriginal(job),
-			AISummary: summary, URL: weiboPostURL(job),
+			PublishedAt: job.PublishedAt.In(shanghaiLocation()).Format("2006/01/02 15:04"),
+			AISummary:   summary, URL: weiboPostURL(job),
 		})
 		if err != nil {
 			return err

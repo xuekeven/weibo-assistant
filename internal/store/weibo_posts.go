@@ -28,19 +28,20 @@ type WeiboPostNotification struct {
 }
 
 type WatchedWeiboPost struct {
-	ID                 int64     `json:"id"`
-	WeiboPostID        string    `json:"weiboPostId"`
-	AuthorUID          string    `json:"authorUid"`
-	AuthorName         string    `json:"authorName"`
-	AvatarURL          string    `json:"avatarUrl"`
-	Content            string    `json:"content"`
-	PublishedAt        time.Time `json:"publishedAt"`
-	IsRepost           bool      `json:"isRepost"`
-	RepostedAuthorName string    `json:"repostedAuthorName,omitempty"`
-	RepostedContent    string    `json:"repostedContent,omitempty"`
-	URL                string    `json:"url"`
-	AISummary          string    `json:"aiSummary,omitempty"`
-	AISummaryStatus    string    `json:"aiSummaryStatus"`
+	ID                 int64      `json:"id"`
+	WeiboPostID        string     `json:"weiboPostId"`
+	AuthorUID          string     `json:"authorUid"`
+	AuthorName         string     `json:"authorName"`
+	AvatarURL          string     `json:"avatarUrl"`
+	Content            string     `json:"content"`
+	PublishedAt        time.Time  `json:"publishedAt"`
+	NotificationSentAt *time.Time `json:"notificationSentAt,omitempty"`
+	IsRepost           bool       `json:"isRepost"`
+	RepostedAuthorName string     `json:"repostedAuthorName,omitempty"`
+	RepostedContent    string     `json:"repostedContent,omitempty"`
+	URL                string     `json:"url"`
+	AISummary          string     `json:"aiSummary,omitempty"`
+	AISummaryStatus    string     `json:"aiSummaryStatus"`
 }
 
 type WatchedWeiboAuthor struct {
@@ -99,6 +100,50 @@ type WeiboPostBackfill struct {
 	LastError string `json:"lastError,omitempty"`
 }
 
+type WeiboPostPoll struct {
+	Status      string     `json:"status"`
+	RequestedAt *time.Time `json:"requestedAt,omitempty"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+	LastError   string     `json:"lastError,omitempty"`
+	NewPosts    int        `json:"newPosts"`
+}
+
+func (s *Store) GetWeiboPostPoll(ctx context.Context, uid string) (WeiboPostPoll, error) {
+	var poll WeiboPostPoll
+	err := s.pool.QueryRow(ctx, `select poll_status,poll_requested_at,poll_completed_at,coalesce(poll_last_error,''),poll_new_posts
+		from weibo_post_watch_state where author_uid=$1`, uid).Scan(
+		&poll.Status, &poll.RequestedAt, &poll.CompletedAt, &poll.LastError, &poll.NewPosts)
+	return poll, err
+}
+
+func (s *Store) QueueWeiboPostPoll(ctx context.Context, uid string) (WeiboPostPoll, error) {
+	_, err := s.pool.Exec(ctx, `update weibo_post_watch_state
+		set poll_status='pending',poll_requested_at=now(),poll_completed_at=null,poll_last_error=null,poll_new_posts=0
+		where author_uid=$1 and poll_status not in ('pending','running')`, uid)
+	if err != nil {
+		return WeiboPostPoll{}, err
+	}
+	return s.GetWeiboPostPoll(ctx, uid)
+}
+
+func (s *Store) ClaimWeiboPostPoll(ctx context.Context, uid string) (bool, error) {
+	result, err := s.pool.Exec(ctx, `update weibo_post_watch_state set poll_status='running'
+		where author_uid=$1 and (poll_status='pending' or
+		(poll_status='running' and poll_requested_at < now()-interval '3 minutes'))`, uid)
+	return result.RowsAffected() > 0, err
+}
+
+func (s *Store) CompleteWeiboPostPoll(ctx context.Context, uid string, count int, pollErr error) error {
+	status, lastError := "complete", ""
+	if pollErr != nil {
+		status, lastError = "failed", pollErr.Error()
+	}
+	_, err := s.pool.Exec(ctx, `update weibo_post_watch_state
+		set poll_status=$2,poll_completed_at=now(),poll_last_error=$3,poll_new_posts=$4
+		where author_uid=$1`, uid, status, lastError, count)
+	return err
+}
+
 func (s *Store) GetWeiboPostBackfill(ctx context.Context, uid string) (WeiboPostBackfill, error) {
 	var job WeiboPostBackfill
 	err := s.pool.QueryRow(ctx, `select author_uid,backfill_status,backfill_next_page,coalesce(backfill_last_error,'')
@@ -149,10 +194,11 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 		select p.id,p.weibo_post_id,p.author_uid,coalesce(p.author_name,''),
 		       split_part(coalesce(p.raw #>> '{user,avatar_hd}',p.raw #>> '{user,avatar_large}',''),'?',1),
 		       p.content,p.published_at,p.is_repost,coalesce(p.reposted_author_name,''),coalesce(p.reposted_content,''),
+		       n.sent_at,
 		       'https://weibo.com/'||p.author_uid||'/'||coalesce(nullif(p.mblog_id,''),p.weibo_post_id),
-		       coalesce(nullif(n.ai_summary,''),s.summary,''),
-		       case when coalesce(nullif(n.ai_summary,''),s.summary,'')<>'' then 'completed'
-		            else coalesce(s.status,case when n.post_id is not null then 'pending' else 'not_requested' end) end
+		       coalesce(nullif(s.summary,''),nullif(n.ai_summary,''),''),
+		       coalesce(s.status,case when nullif(n.ai_summary,'') is not null then 'completed'
+		            when n.post_id is not null then 'pending' else 'not_requested' end)
 		from weibo_posts p
 		left join weibo_post_notifications n on n.post_id=p.id
 		left join weibo_post_summaries s on s.post_id=p.id
@@ -166,7 +212,7 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 	for rows.Next() {
 		var post WatchedWeiboPost
 		if err := rows.Scan(&post.ID, &post.WeiboPostID, &post.AuthorUID, &post.AuthorName, &post.AvatarURL,
-			&post.Content, &post.PublishedAt, &post.IsRepost, &post.RepostedAuthorName, &post.RepostedContent,
+			&post.Content, &post.PublishedAt, &post.IsRepost, &post.RepostedAuthorName, &post.RepostedContent, &post.NotificationSentAt,
 			&post.URL, &post.AISummary, &post.AISummaryStatus); err != nil {
 			return nil, err
 		}
@@ -221,10 +267,18 @@ func (s *Store) ClaimWeiboPostNotification(ctx context.Context) (WeiboPostNotifi
 	var job WeiboPostNotification
 	err := s.pool.QueryRow(ctx, `
 		with due as (
-			select post_id from weibo_post_notifications
-			where (status in ('pending','retry') and next_attempt_at<=now())
-			   or (status='processing' and updated_at<now()-interval '30 minutes')
-			order by next_attempt_at, post_id limit 1 for update skip locked
+			select n.post_id from weibo_post_notifications n
+			join weibo_posts p on p.id=n.post_id
+			where ((n.status in ('pending','retry') and n.next_attempt_at<=now())
+			   or (n.status='processing' and n.updated_at<now()-interval '30 minutes'))
+			  and not exists (
+				select 1 from weibo_post_notifications older
+				join weibo_posts older_post on older_post.id=older.post_id
+				where older_post.author_uid=p.author_uid
+				  and older.status in ('pending','retry','processing')
+				  and (older_post.published_at,older.post_id)<(p.published_at,n.post_id)
+			  )
+			order by p.published_at, n.post_id limit 1 for update of n skip locked
 		), claimed as (
 			update weibo_post_notifications n set status='processing', attempt_count=attempt_count+1, updated_at=now()
 			from due where n.post_id=due.post_id
@@ -285,6 +339,33 @@ func (s *Store) ClaimWeiboPostSummary(ctx context.Context) (WeiboPostNotificatio
 		&post.PostID, &post.WeiboPostID, &post.MblogID, &post.AuthorUID, &post.AuthorName, &post.Content, &post.PublishedAt,
 		&post.IsRepost, &post.RepostedContent, &post.RepostedAuthorUID, &post.RepostedAuthorName, &post.AttemptCount)
 	return post, err
+}
+
+// QueueWeiboPostReanalysis schedules one saved post without touching its notification.
+// A completed summary remains visible until the replacement is ready.
+func (s *Store) QueueWeiboPostReanalysis(ctx context.Context, id int64, authorUID string) (bool, error) {
+	var queuedID int64
+	err := s.pool.QueryRow(ctx, `
+		insert into weibo_post_summaries (post_id,status,attempt_count,next_attempt_at,last_error,updated_at)
+		select id,'pending',0,now(),null,now() from weibo_posts where id=$1 and author_uid=$2
+		on conflict (post_id) do update set status='pending',attempt_count=0,
+			next_attempt_at=now(),last_error=null,updated_at=now()
+		where weibo_post_summaries.status not in ('pending','processing')
+		returning post_id`, id, authorUID).Scan(&queuedID)
+	if err == nil {
+		return true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `select exists(select 1 from weibo_posts where id=$1 and author_uid=$2)`, id, authorUID).Scan(&exists); err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, pgx.ErrNoRows
+	}
+	return false, nil
 }
 
 func (s *Store) CompleteWeiboPostSummary(ctx context.Context, id int64, summary string) error {

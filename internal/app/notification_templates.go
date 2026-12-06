@@ -10,13 +10,14 @@ import (
 )
 
 type notificationTemplateData struct {
-	Sender    string
-	SentAt    string
-	Content   string
-	Author    string
-	Original  string
-	AISummary string
-	URL       string
+	Sender      string
+	SentAt      string
+	Content     string
+	Author      string
+	PublishedAt string
+	Original    string
+	AISummary   string
+	URL         string
 }
 
 // Read on each new notification so edits under template/ take effect without a restart.

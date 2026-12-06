@@ -141,7 +141,7 @@ watch(
 </script>
 
 <template>
-  <article v-if="message.messageType === 'system'" class="message-row system-message">
+  <article v-if="message.messageType === 'system'" :id="`message-${message.id}`" class="message-row system-message" :class="{ 'located-message': located }">
     <button type="button" :title="formatTime(message.sentAt || message.capturedAt)" @click="$emit('details', message)">{{ message.content || '微博群聊系统消息' }}</button>
   </article>
   <article v-else :id="`message-${message.id}`" class="message-row" :class="{ 'own-message': isOwn, 'followed-message': isFollowed, 'located-message': located }">

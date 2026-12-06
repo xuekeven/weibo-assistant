@@ -3,7 +3,8 @@ import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { CalendarOutlined, ExportOutlined, HistoryOutlined, MenuOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { message as antMessage } from 'ant-design-vue'
 import HistoryCalendarDialog from './HistoryCalendarDialog.vue'
-import { avatarDisplayURL, getWeiboPostBackfill, listWatchedWeiboPostDays, listWatchedWeiboPosts, startWeiboPostBackfill, type WatchedWeiboAuthor, type WatchedWeiboPost, type WeiboPostBackfill } from '../api'
+import ScrollToLatestButton from './ScrollToLatestButton.vue'
+import { avatarDisplayURL, getWeiboPostBackfill, getWeiboPostPoll, listWatchedWeiboPostDays, listWatchedWeiboPosts, reanalyzeWatchedWeiboPost, startWeiboPostBackfill, startWeiboPostPoll, type WatchedWeiboAuthor, type WatchedWeiboPost, type WeiboPostBackfill } from '../api'
 import { avatarColor, initials } from '../utils/presentation'
 
 const emit = defineEmits<{ openSidebar: [] }>()
@@ -11,6 +12,7 @@ const props = defineProps<{ author: WatchedWeiboAuthor }>()
 const posts = ref<WatchedWeiboPost[]>([])
 const loading = ref(true)
 const refreshing = ref(false)
+const polling = ref(false)
 const error = ref('')
 const scrollRef = ref<HTMLElement | null>(null)
 const followingLatest = ref(true)
@@ -20,13 +22,17 @@ const historyDays = ref<string[]>([])
 const historyOpen = ref(false)
 const backfill = ref<WeiboPostBackfill | null>(null)
 const backfillSubmitting = ref(false)
+const reanalysisSubmitting = ref<number | null>(null)
+const reanalysisPendingIds = new Set<number>()
 let postsTimer: number | undefined
 let backfillTimer: number | undefined
+let reanalysisTimer: number | undefined
 let disposed = false
 let requestInFlight = false
 let queuedRefresh: 'manual' | 'silent' | null = null
 
 type SummarySection = { title: string; body: string }
+type IndustryItem = { name: string; detail: string }
 
 function summarySections(summary: string): SummarySection[] {
   const sections: SummarySection[] = []
@@ -34,15 +40,39 @@ function summarySections(summary: string): SummarySection[] {
   for (const line of summary.split('\n')) {
     const match = line.match(/^(原文大意|相关行业|股票候选|可考虑买入的候选（需核验）|风险与待核验)[：:]\s*(.*)$/)
     if (match) {
-      if (current && current.title !== '原文大意') sections.push(current)
+      if (current && current.title !== '原文大意' && current.title !== '风险与待核验') sections.push(current)
       const title = match[1] === '可考虑买入的候选（需核验）' ? '股票候选' : match[1]!
-      current = { title, body: match[2] || '' }
+      current = title === '风险与待核验' ? null : { title, body: match[2] || '' }
     } else if (current) {
       current.body += `${current.body ? '\n' : ''}${line}`
     }
   }
-  if (current && current.title !== '原文大意') sections.push(current)
+  if (current && current.title !== '原文大意' && current.title !== '风险与待核验') sections.push(current)
   return sections
+}
+
+function industryItems(body: string): IndustryItem[] {
+  return body.split(/\n|(?<=[。、])(?=[^：:\n。]{2,24}[：:])/u)
+    .map((line) => line.trim().replace(/^[-•]\s*/, '').replace(/^[、。]\s*/, ''))
+    .filter(Boolean)
+    .map((line) => {
+      const separator = line.search(/[：:]/u)
+      return separator < 0
+        ? { name: line, detail: '' }
+        : { name: line.slice(0, separator).trim(), detail: line.slice(separator + 1).trim() }
+    })
+}
+
+function candidateItems(body: string): IndustryItem[] {
+  return body.split('\n')
+    .map((line) => line.trim().replace(/^[-•]\s*/, ''))
+    .filter(Boolean)
+    .map((line) => {
+      const separator = line.search(/\s*[—–]\s*/u)
+      return separator < 0
+        ? { name: '', detail: line }
+        : { name: line.slice(0, separator).trim(), detail: line.slice(separator).replace(/^[\s—–]+/u, '').trim() }
+    })
 }
 
 function nearBottom(element: HTMLElement) {
@@ -94,6 +124,14 @@ async function loadPosts(showSpinner = false, queueIfBusy = false) {
       if (previousIndex >= 0) newPostCount.value += updated.length - previousIndex - 1
     }
     posts.value = updated
+    for (const id of reanalysisPendingIds) {
+      const post = updated.find((item) => item.id === id)
+      if (!post || post.aiSummaryStatus === 'completed' || post.aiSummaryStatus === 'failed') reanalysisPendingIds.delete(id)
+    }
+    if (reanalysisPendingIds.size === 0 && reanalysisTimer !== undefined) {
+      window.clearInterval(reanalysisTimer)
+      reanalysisTimer = undefined
+    }
     error.value = ''
     loading.value = false
     await nextTick()
@@ -177,6 +215,44 @@ async function startBackfill() {
   }
 }
 
+async function pollNow() {
+  if (polling.value) return
+  polling.value = true
+  try {
+    let job = await startWeiboPostPoll(props.author.uid)
+    for (let attempt = 0; attempt < 60 && !disposed && ['pending', 'running'].includes(job.status); attempt++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2000))
+      if (disposed) return
+      job = await getWeiboPostPoll(props.author.uid)
+    }
+    if (disposed) return
+    if (job.status === 'failed') throw new Error(job.lastError || '微博轮询失败')
+    if (job.status !== 'complete') throw new Error('轮询尚未完成，请稍后查看')
+    await loadPosts(true, true)
+    antMessage.success(`轮询完成，发现 ${job.newPosts} 条新微博`)
+  } catch (cause) {
+    antMessage.error(cause instanceof Error ? cause.message : '微博轮询失败')
+  } finally {
+    polling.value = false
+  }
+}
+
+async function reanalyzePost(post: WatchedWeiboPost) {
+  if (reanalysisSubmitting.value !== null || ['pending', 'processing', 'retry'].includes(post.aiSummaryStatus)) return
+  reanalysisSubmitting.value = post.id
+  try {
+    await reanalyzeWatchedWeiboPost(post.id, props.author.uid)
+    post.aiSummaryStatus = 'pending'
+    reanalysisPendingIds.add(post.id)
+    if (reanalysisTimer === undefined) reanalysisTimer = window.setInterval(() => { void loadPosts() }, 15_000)
+    antMessage.success('已加入分析队列，完成后会更新此处')
+  } catch (cause) {
+    antMessage.error(cause instanceof Error ? cause.message : '重新分析提交失败')
+  } finally {
+    reanalysisSubmitting.value = null
+  }
+}
+
 function backfillLabel() {
   if (backfill.value?.status === 'pending') return '等待回溯'
   if (backfill.value?.status === 'running') return '回溯中'
@@ -209,6 +285,7 @@ onUnmounted(() => {
   disposed = true
   if (postsTimer !== undefined) window.clearInterval(postsTimer)
   if (backfillTimer !== undefined) window.clearInterval(backfillTimer)
+  if (reanalysisTimer !== undefined) window.clearInterval(reanalysisTimer)
 })
 </script>
 
@@ -221,8 +298,12 @@ onUnmounted(() => {
       </div>
       <div class="head-actions">
         <a-button aria-label="查看微博历史" @click="openHistory"><CalendarOutlined />查看历史</a-button>
-        <a-button :loading="backfillSubmitting || backfill?.status === 'running'" :disabled="backfill?.status === 'pending' || backfill?.status === 'running' || backfill?.status === 'exhausted'" aria-label="微博回溯" @click="startBackfill"><HistoryOutlined />{{ backfillLabel() }}</a-button>
-        <a-button :loading="refreshing" aria-label="刷新微博" @click="loadPosts(true, true)"><ReloadOutlined />刷新</a-button>
+        <a-tooltip :title="backfill?.status === 'exhausted' ? '微博接口当前未返回更早记录；不代表这是该账号的第一条微博。' : undefined" :overlay-style="{ maxWidth: 'min(440px, calc(100vw - 24px))' }">
+          <span class="watched-backfill-trigger">
+            <a-button :loading="backfillSubmitting || backfill?.status === 'running'" :disabled="backfill?.status === 'pending' || backfill?.status === 'running' || backfill?.status === 'exhausted'" aria-label="微博回溯" @click="startBackfill"><HistoryOutlined />{{ backfillLabel() }}</a-button>
+          </span>
+        </a-tooltip>
+        <a-button :loading="polling" aria-label="立即轮询微博" @click="pollNow"><ReloadOutlined />立即轮询</a-button>
       </div>
     </header>
     <div v-if="historyDate || backfill?.status === 'failed' || backfill?.status === 'running'" class="watched-posts-banner">
@@ -242,10 +323,18 @@ onUnmounted(() => {
             <span v-else class="watched-post-avatar watched-post-avatar-fallback" :style="{ backgroundColor: avatarColor(post.authorUid) }">{{ initials(post.authorName) }}</span>
             <div class="watched-post-author-copy">
               <strong>{{ post.authorName || post.authorUid }}</strong>
-              <time :datetime="post.publishedAt">{{ publishedTime(post.publishedAt) }}</time>
+              <div class="watched-post-meta">
+                <span class="watched-post-kind">{{ post.isRepost ? '转发' : '原创' }}</span>
+                <span aria-hidden="true">·</span>
+                <span>发博时间 <time :datetime="post.publishedAt">{{ publishedTime(post.publishedAt) }}</time></span>
+                <span aria-hidden="true">·</span>
+                <span>企微发送时间 <time v-if="post.notificationSentAt" :datetime="post.notificationSentAt">{{ publishedTime(post.notificationSentAt) }}</time><span v-else>未发送</span></span>
+              </div>
             </div>
-            <span class="watched-post-kind">{{ post.isRepost ? '转发' : '原创' }}</span>
-            <a class="watched-post-link" :href="post.url" target="_blank" rel="noopener noreferrer" aria-label="打开微博原帖"><ExportOutlined />查看原帖</a>
+            <div class="watched-post-actions">
+              <button class="watched-post-reanalyze" type="button" :disabled="reanalysisSubmitting === post.id || ['pending', 'processing', 'retry'].includes(post.aiSummaryStatus)" :aria-busy="reanalysisSubmitting === post.id || post.aiSummaryStatus === 'processing'" @click="reanalyzePost(post)">{{ reanalysisSubmitting === post.id ? '提交中…' : post.aiSummaryStatus === 'processing' ? '分析中…' : ['pending', 'retry'].includes(post.aiSummaryStatus) ? '等待分析' : '重新 AI 分析' }}</button>
+              <a class="watched-post-link" :href="post.url" target="_blank" rel="noopener noreferrer" aria-label="打开微博原帖">查看原帖</a>
+            </div>
           </div>
           <div class="watched-post-columns">
             <section class="watched-post-card watched-post-original">
@@ -258,10 +347,17 @@ onUnmounted(() => {
             </section>
             <section class="watched-post-card watched-post-summary">
               <h3>AI 总结</h3>
+              <p v-if="post.aiSummary && ['pending', 'processing', 'retry'].includes(post.aiSummaryStatus)" class="watched-post-summary-update">旧分析仍显示，新分析正在生成…</p>
               <div v-if="post.aiSummary" class="watched-post-summary-sections">
                 <section v-for="(section, index) in summarySections(post.aiSummary)" :key="`${post.id}-${index}`" class="watched-post-summary-section">
                   <h4>{{ section.title }}</h4>
-                  <p class="watched-post-text">{{ section.body }}</p>
+                  <ul v-if="section.title === '相关行业' && section.body.trim() !== '无' && section.body.trim() !== '没有明确相关行业。'" class="watched-post-summary-list">
+                    <li v-for="(industry, industryIndex) in industryItems(section.body)" :key="industryIndex"><strong v-if="industry.name">{{ industry.name }}</strong><span v-if="industry.detail">{{ industry.detail }}</span></li>
+                  </ul>
+                  <ul v-else-if="section.title === '股票候选' && section.body.trim() !== '无'" class="watched-post-summary-list">
+                    <li v-for="(candidate, candidateIndex) in candidateItems(section.body)" :key="candidateIndex"><strong v-if="candidate.name">{{ candidate.name }}</strong><span v-if="candidate.detail">{{ candidate.detail }}</span></li>
+                  </ul>
+                  <p v-else class="watched-post-text">{{ section.body }}</p>
                 </section>
               </div>
               <p v-else class="watched-post-summary-empty">{{ summaryStatus(post.aiSummaryStatus) }}</p>
@@ -270,9 +366,7 @@ onUnmounted(() => {
         </article>
       </div>
     </div>
-    <button v-if="!followingLatest && posts.length" class="watched-posts-latest" type="button" @click="scrollToLatest">
-      {{ newPostCount ? `${newPostCount} 条新微博 · 回到最新` : '回到最新微博' }}
-    </button>
+    <ScrollToLatestButton v-if="!followingLatest && posts.length" :label="newPostCount ? `${newPostCount} 条新微博 · 回到底部` : '回到底部'" @click="scrollToLatest" />
     <HistoryCalendarDialog v-if="historyOpen" :days="historyDays" title="选择微博日期" item-label="微博" @close="historyOpen = false" @select="selectHistoryDate" />
   </section>
 </template>

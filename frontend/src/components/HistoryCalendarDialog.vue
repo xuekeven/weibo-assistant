@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CloseOutlined } from '@ant-design/icons-vue'
+import { CloseOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons-vue'
 
 const props = defineProps<{ days: string[]; title?: string; itemLabel?: string }>()
 const emit = defineEmits<{ close: []; select: [date: string] }>()
@@ -11,13 +11,19 @@ const month = ref(today.getMonth() + 1)
 const selectedDate = ref('')
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 const availableDates = computed(() => new Set(props.days))
-const years = computed(() => {
-  const earliest = props.days.length ? Number(props.days[0].slice(0, 4)) : today.getFullYear()
-  const latest = props.days.length ? Number(props.days.at(-1)!.slice(0, 4)) : today.getFullYear()
-  return Array.from({ length: Math.max(today.getFullYear(), latest) - earliest + 1 }, (_, index) => earliest + index)
+const monthIndex = computed(() => year.value * 12 + month.value - 1)
+const availableMonths = computed(() => props.days.map((date) => date.slice(0, 7)).sort())
+const firstMonthIndex = computed(() => {
+  const first = availableMonths.value[0]
+  return first ? Number(first.slice(0, 4)) * 12 + Number(first.slice(5, 7)) - 1 : today.getFullYear() * 12 + today.getMonth()
 })
-const yearOptions = computed(() => years.value.map((item) => ({ value: item, label: `${item} 年` })))
-const monthOptions = Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `${index + 1} 月` }))
+const lastMonthIndex = computed(() => {
+  const last = availableMonths.value.at(-1)
+  const lastAvailable = last ? Number(last.slice(0, 4)) * 12 + Number(last.slice(5, 7)) - 1 : 0
+  return Math.max(today.getFullYear() * 12 + today.getMonth(), lastAvailable)
+})
+const canGoPrevious = computed(() => monthIndex.value > firstMonthIndex.value)
+const canGoNext = computed(() => monthIndex.value < lastMonthIndex.value)
 const cells = computed(() => {
   const leading = (new Date(year.value, month.value - 1, 1).getDay() + 6) % 7
   const total = new Date(year.value, month.value, 0).getDate()
@@ -29,20 +35,12 @@ const cells = computed(() => {
   return result
 })
 
-function changeMonth() {
+function moveMonth(offset: -1 | 1) {
+  const next = monthIndex.value + offset
+  if (next < firstMonthIndex.value || next > lastMonthIndex.value) return
+  year.value = Math.floor(next / 12)
+  month.value = next % 12 + 1
   selectedDate.value = ''
-}
-
-function scrollToSelectedMonth(open: boolean) {
-  if (!open) return
-  window.setTimeout(() => {
-    const dropdown = document.querySelector('.history-month-dropdown')
-    const list = dropdown?.querySelector<HTMLElement>('.rc-virtual-list-holder')
-    const selected = dropdown?.querySelector<HTMLElement>('.ant-select-item-option-selected')
-    if (!list || !selected) return
-    const itemTop = selected.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop
-    list.scrollTop = itemTop - (list.clientHeight - selected.clientHeight) / 2
-  }, 250)
 }
 </script>
 
@@ -53,9 +51,10 @@ function scrollToSelectedMonth(open: boolean) {
         <h3 id="history-calendar-title">{{ title || '选择消息日期' }}</h3>
         <a-button type="text" class="history-calendar-close" aria-label="关闭" @click="emit('close')"><CloseOutlined /></a-button>
       </header>
-      <div class="history-calendar-selects">
-        <a-select v-model:value="year" aria-label="年份" size="large" class="history-calendar-select" :options="yearOptions" :list-item-height="40" popup-class-name="filter-select-dropdown" @change="changeMonth" />
-        <a-select v-model:value="month" aria-label="月份" size="large" class="history-calendar-select" :options="monthOptions" :virtual="false" :list-item-height="40" popup-class-name="filter-select-dropdown history-month-dropdown" @change="changeMonth" @dropdown-visible-change="scrollToSelectedMonth" />
+      <div class="history-calendar-navigation">
+        <button type="button" class="history-calendar-nav-button" aria-label="上个月" title="上个月" :disabled="!canGoPrevious" @click="moveMonth(-1)"><LeftOutlined /></button>
+        <strong class="history-calendar-month" aria-live="polite">{{ year }} 年 {{ month }} 月</strong>
+        <button type="button" class="history-calendar-nav-button" aria-label="下个月" title="下个月" :disabled="!canGoNext" @click="moveMonth(1)"><RightOutlined /></button>
       </div>
       <div class="history-calendar-grid" :aria-label="`有${itemLabel || '聊天记录'}的日期可选择`">
         <span v-for="weekday in weekdays" :key="weekday" class="history-calendar-weekday">{{ weekday }}</span>

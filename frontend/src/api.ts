@@ -47,6 +47,7 @@ export type WatchedWeiboPost = {
   avatarUrl: string
   content: string
   publishedAt: string
+  notificationSentAt?: string
   isRepost: boolean
   repostedAuthorName?: string
   repostedContent?: string
@@ -70,6 +71,24 @@ export type WeiboPostBackfill = {
   lastError?: string
 }
 
+export type WeiboPostPoll = {
+  status: 'idle' | 'pending' | 'running' | 'complete' | 'failed'
+  requestedAt?: string
+  completedAt?: string
+  lastError?: string
+  newPosts: number
+}
+
+export function getWeiboPostPoll(authorUid: string) {
+  return request<WeiboPostPoll>(`/api/weibo-posts/poll?${new URLSearchParams({ authorUid })}`)
+}
+
+export function startWeiboPostPoll(authorUid: string) {
+  return request<WeiboPostPoll>(`/api/weibo-posts/poll?${new URLSearchParams({ authorUid })}`, {
+    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  })
+}
+
 export function listWatchedWeiboAuthors() {
   return request<{ items: WatchedWeiboAuthor[] }>('/api/weibo-posts/authors')
 }
@@ -78,6 +97,12 @@ export function listWatchedWeiboPosts(authorUid: string, date = '') {
   const query = new URLSearchParams({ authorUid })
   if (date) query.set('date', date)
   return request<{ items: WatchedWeiboPost[] }>(`/api/weibo-posts?${query}`)
+}
+
+export function reanalyzeWatchedWeiboPost(postId: number, authorUid: string) {
+  return request<{ status: 'pending' }>(`/api/weibo-posts/${postId}/reanalyze?${new URLSearchParams({ authorUid })}`, {
+    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  })
 }
 
 export function listWatchedWeiboPostDays(authorUid: string) {
