@@ -450,6 +450,7 @@ h2 {
   width: var(--control-height);
   padding-inline: 0;
 }
+.pane-actions { display: flex; align-items: center; gap: 8px; }
 
 .head-actions .ant-btn {
   padding-inline: 12px;
@@ -1213,30 +1214,20 @@ button:disabled {
   width: 100%;
 }
 
-.follow-tag {
-  position: absolute;
-  top: 7px;
-  right: calc(100% + 9px);
-  padding: 2px 5px;
+.message-meta .follow-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  padding: 1px 5px;
   border: 1px solid var(--theme-border, #9bd8b7);
   border-radius: 4px;
   background: var(--theme-green-soft, #e8f6ed);
   color: var(--theme-green, #18764a);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.4;
   white-space: nowrap;
-}
-
-@container (max-width: 720px) {
-  .message-row.followed-message {
-    padding-left: 40px;
-  }
-
-  .follow-tag {
-    left: 0;
-    right: auto;
-  }
 }
 
 .message-row.located-message {
@@ -2345,6 +2336,22 @@ button.image-item {
   background: rgba(0, 0, 0, 0.25);
   color: #fff;
   font-size: 24px;
+}
+
+@media (max-width: 760px) {
+  .image-preview {
+    width: 100vw;
+    height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .image-preview img {
+    display: block;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    justify-self: center;
+    align-self: center;
+  }
+  .image-preview > button { top: max(18px, env(safe-area-inset-top)); right: 18px; }
 }
 
 /* Sidebar, monitor details, unread state and responsive drawer. */
@@ -3635,6 +3642,23 @@ select:focus-visible,
   width: 116px;
   flex: 0 0 auto;
 }
+.pane-actions .theme-select .ant-select-selector {
+  min-height: var(--control-height);
+  border-radius: 8px;
+  border-color: var(--theme-border, #cbd5dd);
+  background: var(--theme-surface, #fff);
+  display: flex;
+  align-items: center;
+}
+.pane-actions .theme-select .ant-select-selection-item {
+  color: var(--theme-text, #1c2329) !important;
+  font-size: 14px;
+  line-height: 1.2 !important;
+}
+.pane-actions .theme-select.ant-select-focused .ant-select-selector {
+  border-color: var(--theme-border-accent, #83ad9d) !important;
+  box-shadow: none !important;
+}
 .head-actions .theme-select .ant-select-selector {
   min-height: var(--control-height);
   border-radius: 8px;
@@ -3656,11 +3680,15 @@ select:focus-visible,
   .chat-head { height: auto; flex-shrink: 0; flex-wrap: wrap; padding-block: 5px; }
   .chat-head > div:first-child { flex-basis: 100%; }
   .chat-head .head-actions { width: 100%; align-items: center; }
-  .head-actions .theme-select { margin-right: auto; }
 }
 
 @media (max-width: 760px) {
   .group-pane .pane-head { height: 50px; min-height: 50px; padding-block: 0; align-items: center; }
+  .group-pane .pane-actions { gap: 6px; }
+  .group-pane .pane-actions .theme-select { width: 112px; }
+  .group-pane .pane-actions .theme-select,
+  .group-pane .pane-actions .theme-select .ant-select-selector { height: 36px !important; min-height: 36px !important; }
+  .group-pane .pane-actions .ant-btn { width: 36px; height: 36px; min-height: 36px; }
   .chat-head { min-height: 0; gap: 10px; padding: 0 14px; border-bottom: 0; }
   .chat-head > div:first-child {
     height: 50px; flex: 0 0 calc(100% + 28px); margin-inline: -14px; padding: 0 14px;
@@ -3676,24 +3704,18 @@ select:focus-visible,
   .chat-pane.mobile-header-collapsed .filters { display: none; }
   .chat-group-link { min-width: 0; font-size: 16px; }
   .chat-head .head-actions {
-    display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 38px);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     justify-content: stretch; gap: 7px;
   }
-  .head-actions .theme-select { width: 100%; min-width: 0; margin: 0; }
-  .head-actions .theme-select,
-  .head-actions .theme-select .ant-select-selector { height: 38px !important; min-height: 38px !important; }
-  .head-actions .theme-select .ant-select-selector,
-  .head-actions .theme-select .ant-select-selection-item { display: flex; align-items: center; }
-  .head-actions .theme-select .ant-select-selection-item { line-height: 1.2 !important; }
   .chat-head .head-actions .ant-btn,
-  .chat-head .head-actions > .ant-badge { width: 38px; height: 38px; }
+  .chat-head .head-actions > .ant-badge { width: 100%; height: 38px; }
   .chat-head .head-actions .ant-btn {
-    min-height: 38px; padding: 0; position: relative; display: inline-flex; align-items: center; justify-content: center;
-    line-height: 1;
+    min-height: 38px; padding: 0 5px; position: static; display: inline-flex; align-items: center; justify-content: center;
+    gap: 4px; line-height: 1.1; font-size: 12px; white-space: nowrap;
   }
   .chat-head .head-actions .ant-btn .anticon {
-    width: 100%; height: 100%; margin: 0 !important; position: absolute; inset: 0;
-    display: inline-flex; align-items: center; justify-content: center;
+    width: auto; height: auto; margin: 0 !important; position: static;
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
   }
   .chat-head .head-actions > .ant-badge { display: flex; align-items: center; justify-content: center; }
 
@@ -3727,7 +3749,7 @@ select:focus-visible,
   .message-row { grid-template-columns: 34px minmax(0, 1fr); gap: 8px; }
   .message-meta {
     display: flex; flex-wrap: wrap;
-    align-items: center; gap: 3px 8px; margin-bottom: 6px;
+    align-items: center; gap: 0px 8px; margin-bottom: 0px;
   }
   .message-meta > strong { min-width: 0; max-width: calc(100% - 76px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .message-meta > time { margin-left: 0; flex: none; white-space: nowrap; font-size: 11px; }
@@ -3777,6 +3799,7 @@ select:focus-visible,
 .watched-post-summary-empty { color: var(--theme-muted, #70808b); font-size: 13px; }
 @media (max-width: 760px) {
   .watched-posts-head { padding-bottom: 10px; border-bottom: 1px solid var(--theme-border, #dce2e7); }
+  .watched-posts-pane.mobile-header-collapsed .watched-posts-head .head-actions { display: none; }
   .watched-posts-head .head-actions {
     min-width: 0;
     display: grid;

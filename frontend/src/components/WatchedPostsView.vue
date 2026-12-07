@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { CalendarOutlined, ExportOutlined, HistoryOutlined, MenuOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import { CalendarOutlined, DownOutlined, ExportOutlined, HistoryOutlined, MenuOutlined, ReloadOutlined, UpOutlined } from '@ant-design/icons-vue'
 import { message as antMessage } from 'ant-design-vue'
 import HistoryCalendarDialog from './HistoryCalendarDialog.vue'
 import ScrollToLatestButton from './ScrollToLatestButton.vue'
@@ -9,6 +9,7 @@ import { avatarColor, initials } from '../utils/presentation'
 
 const emit = defineEmits<{ openSidebar: [] }>()
 const props = defineProps<{ author: WatchedWeiboAuthor }>()
+const headerExpanded = ref(false)
 const posts = ref<WatchedWeiboPost[]>([])
 const loading = ref(true)
 const refreshing = ref(false)
@@ -290,11 +291,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="watched-posts-pane" aria-label="关注的人发布的微博">
+  <section class="watched-posts-pane" :class="{ 'mobile-header-collapsed': !headerExpanded }" aria-label="关注的人发布的微博">
     <header class="chat-head watched-posts-head">
       <div class="watched-posts-title">
         <a-button class="mobile-menu-button" aria-label="打开侧栏" @click="emit('openSidebar')"><MenuOutlined /></a-button>
         <a class="chat-group-link" :href="`https://weibo.com/u/${author.uid}`" target="_blank" rel="noopener noreferrer"><span>{{ author.name }}</span><ExportOutlined aria-hidden="true" /></a>
+        <a-button class="mobile-header-toggle" :aria-label="headerExpanded ? '收起顶部工具栏' : '展开顶部工具栏'" :aria-expanded="headerExpanded" @click="headerExpanded = !headerExpanded">
+          <UpOutlined v-if="headerExpanded" /><DownOutlined v-else />
+        </a-button>
       </div>
       <div class="head-actions">
         <a-button aria-label="查看微博历史" @click="openHistory"><CalendarOutlined />查看历史</a-button>
@@ -326,9 +330,9 @@ onUnmounted(() => {
               <div class="watched-post-meta">
                 <span class="watched-post-kind">{{ post.isRepost ? '转发' : '原创' }}</span>
                 <span aria-hidden="true">·</span>
-                <span>发博时间 <time :datetime="post.publishedAt">{{ publishedTime(post.publishedAt) }}</time></span>
+                <span>发博 <time :datetime="post.publishedAt">{{ publishedTime(post.publishedAt) }}</time></span>
                 <span aria-hidden="true">·</span>
-                <span>企微发送时间 <time v-if="post.notificationSentAt" :datetime="post.notificationSentAt">{{ publishedTime(post.notificationSentAt) }}</time><span v-else>未发送</span></span>
+                <span>企微 <time v-if="post.notificationSentAt" :datetime="post.notificationSentAt">{{ publishedTime(post.notificationSentAt) }}</time><span v-else>未发送</span></span>
               </div>
             </div>
             <div class="watched-post-actions">

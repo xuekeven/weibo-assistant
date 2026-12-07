@@ -86,7 +86,7 @@ func TestWatchedWeiboNotificationTemplateRendersAllSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"tombkeeper", "发博时间：2026/12/07 12:43", "微博原文", "原文大意", "https://weibo.com/1401527553/example"} {
+	for _, text := range []string{"tombkeeper", "发博：2026/12/07 12:43", "微博原文", "原文大意", "https://weibo.com/1401527553/example"} {
 		if !strings.Contains(message, text) {
 			t.Fatalf("notification misses %q", text)
 		}

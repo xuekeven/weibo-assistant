@@ -116,7 +116,7 @@ const exportingMessages = ref(false)
 const exportError = ref('')
 const monitorExpanded = ref(true)
 const mobileSidebarOpen = ref(false)
-const mobileHeaderExpanded = ref(true)
+const mobileHeaderExpanded = ref(false)
 const sidebarWidth = ref(280)
 const unreadByGroup = ref<Record<number, number>>({})
 const newMessageCount = ref(0)
@@ -1511,6 +1511,8 @@ onUnmounted(() => {
       :monitor-heartbeat-label="monitorHeartbeatLabel"
       :realtime-status="realtimeStatus"
       :unread-by-group="unreadByGroup"
+      v-model:theme-preference="themePreference"
+      :theme-options="themeOptions"
       @refresh="refreshAll"
       @select="selectGroup"
       @select-author="selectWatchedAuthor"
@@ -1539,8 +1541,6 @@ onUnmounted(() => {
           </a-button>
         </div>
         <div class="head-actions">
-          <a-select v-model:value="themePreference" class="theme-select" aria-label="外观主题"
-            :options="themeOptions" popup-class-name="filter-select-dropdown" />
           <a-button aria-label="每日总结" title="每日总结" @click="dailyDigestOpen = true"><FileImageOutlined />每日总结</a-button>
           <a-button :disabled="!selectedGroup" aria-label="查看历史" title="查看历史" @click="openHistoryCalendar"><CalendarOutlined />查看历史</a-button>
           <a-badge :count="actionableNotificationCount" :overflow-count="99">
@@ -1729,10 +1729,12 @@ onUnmounted(() => {
       </div>
     </a-modal>
 
-    <div v-if="previewImageURL" class="image-preview" role="dialog" aria-modal="true" aria-label="图片预览" @click="previewImageURL = ''">
-      <button type="button" aria-label="关闭图片预览" @click="previewImageURL = ''">×</button>
-      <img :src="previewImageURL" alt="微博图片预览" referrerpolicy="no-referrer" @click.stop />
-    </div>
+    <Teleport to="body">
+      <div v-if="previewImageURL" class="image-preview" role="dialog" aria-modal="true" aria-label="图片预览" @click="previewImageURL = ''">
+        <button type="button" aria-label="关闭图片预览" @click="previewImageURL = ''">×</button>
+        <img :src="previewImageURL" alt="微博图片预览" referrerpolicy="no-referrer" @click.stop />
+      </div>
+    </Teleport>
     </main>
   </a-config-provider>
 </template>

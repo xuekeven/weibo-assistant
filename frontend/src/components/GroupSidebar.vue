@@ -15,10 +15,12 @@ defineProps<{
   monitorHeartbeatLabel: string
   realtimeStatus: string
   unreadByGroup: Record<number, number>
+  themeOptions: { value: string; label: string }[]
 }>()
 
 const groupQuery = defineModel<string>('groupQuery', { required: true })
 const monitorExpanded = defineModel<boolean>('monitorExpanded', { required: true })
+const themePreference = defineModel<string>('themePreference', { required: true })
 
 defineEmits<{
   refresh: []
@@ -35,6 +37,8 @@ defineEmits<{
         <h1>微博助手</h1>
       </div>
       <div class="pane-actions">
+        <a-select v-model:value="themePreference" class="theme-select" aria-label="外观主题"
+          :options="themeOptions" popup-class-name="filter-select-dropdown" />
         <a-button size="small" aria-label="刷新全部数据" :aria-busy="loading" :disabled="loading" @click="$emit('refresh')"><ReloadOutlined :spin="loading" /></a-button>
       </div>
     </div>

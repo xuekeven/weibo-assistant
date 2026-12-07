@@ -164,7 +164,7 @@ body,
 .monitor-strip.warn .status-dot { background: var(--theme-amber); }
 .monitor-strip.bad .status-dot { background: var(--warm-coral); }
 .status-current-tag,
-.follow-tag {
+.message-meta .follow-tag {
   border-color: #bbdac9;
   background: var(--warm-success-soft);
   color: var(--warm-success);
@@ -529,8 +529,13 @@ select:focus-visible,
   .chat-group-link { font-size: 16px; }
   .group-row { border-radius: 10px; }
   .watched-post { border-radius: 12px; }
-  .watched-post-author { flex-wrap: wrap; }
-  .watched-post-actions { width: calc(100% - 56px); margin-left: 56px; }
+  .watched-post-author { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 10px; }
+  .watched-post-author-copy { min-width: 0; }
+  .watched-post-meta { column-gap: 4px; row-gap: 2px; }
+  .watched-post-actions { grid-column: 2; width: 100%; margin: 0; align-self: auto; gap: 6px; }
+  .watched-post-actions > * { flex: 1 1 0; min-width: 0; }
+  .watched-post-actions .watched-post-link,
+  .watched-post-actions .watched-post-reanalyze { min-height: 36px; padding-inline: 7px; font-size: 12px; }
   .watched-post-columns { grid-template-columns: minmax(0, 1fr); }
   .watched-post-original,
   .watched-post-summary { border-radius: 9px; }
