@@ -3783,7 +3783,6 @@ select:focus-visible,
 .watched-post-author-copy { display: grid; gap: 2px; min-width: 0; }
 .watched-post-author-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .watched-post-author-copy time { color: var(--theme-muted, #70808b); font-size: 12px; }
-.watched-post-kind { margin-left: auto; padding: 3px 8px; border-radius: 6px; background: var(--theme-surface-soft, #edf6f2); color: var(--theme-green, #17785d); font-size: 12px; }
 .watched-post-link { display: inline-flex; align-items: center; gap: 4px; color: var(--theme-green, #17785d); font-size: 12px; white-space: nowrap; }
 .watched-post-columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; }
 .watched-post-card { min-width: 0; padding: 14px; border-radius: 10px; }

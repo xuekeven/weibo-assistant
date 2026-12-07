@@ -328,8 +328,6 @@ onUnmounted(() => {
             <div class="watched-post-author-copy">
               <strong>{{ post.authorName || post.authorUid }}</strong>
               <div class="watched-post-meta">
-                <span class="watched-post-kind">{{ post.isRepost ? '转发' : '原创' }}</span>
-                <span aria-hidden="true">·</span>
                 <span>发博 <time :datetime="post.publishedAt">{{ publishedTime(post.publishedAt) }}</time></span>
                 <span aria-hidden="true">·</span>
                 <span>企微 <time v-if="post.notificationSentAt" :datetime="post.notificationSentAt">{{ publishedTime(post.notificationSentAt) }}</time><span v-else>未发送</span></span>

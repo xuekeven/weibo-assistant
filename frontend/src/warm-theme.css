@@ -292,7 +292,6 @@ body,
 .watched-post-author-copy strong { font-size: 16px; line-height: 1.2; }
 .watched-post-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--warm-muted); font-size: 12px; line-height: 1.35; }
 .watched-post-meta time { color: inherit; font-size: inherit; }
-.watched-post-kind { margin-left: 0; padding: 0; border-radius: 0; background: transparent; color: var(--warm-muted); font-weight: 400; line-height: 1.35; }
 .watched-post-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; align-self: flex-start; }
 .watched-post-link,
 .watched-post-reanalyze {
@@ -529,13 +528,13 @@ select:focus-visible,
   .chat-group-link { font-size: 16px; }
   .group-row { border-radius: 10px; }
   .watched-post { border-radius: 12px; }
-  .watched-post-author { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 10px; }
+  .watched-post-author { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 0px; margin-bottom: 6px; }
   .watched-post-author-copy { min-width: 0; }
   .watched-post-meta { column-gap: 4px; row-gap: 2px; }
   .watched-post-actions { grid-column: 2; width: 100%; margin: 0; align-self: auto; gap: 6px; }
   .watched-post-actions > * { flex: 1 1 0; min-width: 0; }
   .watched-post-actions .watched-post-link,
-  .watched-post-actions .watched-post-reanalyze { min-height: 36px; padding-inline: 7px; font-size: 12px; }
+  .watched-post-actions .watched-post-reanalyze { min-height: 32px; padding-inline: 7px; font-size: 12px; }
   .watched-post-columns { grid-template-columns: minmax(0, 1fr); }
   .watched-post-original,
   .watched-post-summary { border-radius: 9px; }
