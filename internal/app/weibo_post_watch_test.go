@@ -80,13 +80,14 @@ func TestWeComTextSplitKeepsAllRunes(t *testing.T) {
 }
 
 func TestWatchedWeiboNotificationTemplateRendersAllSections(t *testing.T) {
+	// The notification intentionally omits the original post URL.
 	message, err := renderNotificationTemplate("weibo_post_message.txt", notificationTemplateData{
-		Author: "tombkeeper", PublishedAt: "2026/12/07 12:43", Original: "微博原文", AISummary: "原文大意", URL: "https://weibo.com/1401527553/example",
+		Author: "tombkeeper", PublishedAt: "2026/12/07 12:43", Original: "微博原文", AISummary: "原文大意",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"tombkeeper", "发博：2026/12/07 12:43", "微博原文", "原文大意", "https://weibo.com/1401527553/example"} {
+	for _, text := range []string{"tombkeeper", "发博：2026/12/07 12:43", "微博原文", "原文大意"} {
 		if !strings.Contains(message, text) {
 			t.Fatalf("notification misses %q", text)
 		}

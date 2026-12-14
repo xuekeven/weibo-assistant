@@ -3790,6 +3790,13 @@ select:focus-visible,
 .watched-post-summary { background: var(--theme-green-soft, #edf6f2); }
 .watched-post-card h3 { margin: 0 0 8px; font-size: 14px; }
 .watched-post-text { margin: 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.watched-post-url,
+.watched-post-mention { color: var(--warm-coral, #eb7350); text-decoration: none; overflow-wrap: anywhere; }
+.watched-post-url:hover,
+.watched-post-url:focus-visible,
+.watched-post-mention:hover,
+.watched-post-mention:focus-visible { text-decoration: underline; }
+.watched-post-url-icon { display: inline-block; width: 14px; height: 14px; margin-right: 3px; vertical-align: -2px; background-color: currentColor; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
 .watched-post-repost { margin-top: 12px; padding: 12px; border-left: 3px solid var(--theme-green, #17785d); background: var(--theme-surface, #fff); }
 .watched-post-repost strong { display: block; margin-bottom: 7px; font-size: 13px; }
 .watched-post-summary-sections { display: grid; gap: 14px; }

@@ -43,3 +43,29 @@ export function notificationLabel(status: string) {
   if (status === 'skipped') return '跳过'
   return status
 }
+
+export type TextSegment = { text: string; url?: string }
+
+const trailingURLPunctuation = /[.,;:!?)]+$/
+const urlPattern = /https?:\/\/[^\s<>"'，。；、！？）】》]+/gi
+
+/**
+ * Split plain text into text and URL segments so URLs can be rendered as
+ * regular links while the surrounding text keeps its original characters.
+ */
+export function linkSegments(content?: string): TextSegment[] {
+  const text = content || ''
+  const segments: TextSegment[] = []
+  let cursor = 0
+  for (const match of text.matchAll(urlPattern)) {
+    const start = match.index ?? 0
+    const raw = match[0]
+    const url = raw.replace(trailingURLPunctuation, '')
+    if (!url) continue
+    if (start > cursor) segments.push({ text: text.slice(cursor, start) })
+    segments.push({ text: url, url })
+    cursor = start + url.length
+  }
+  if (cursor < text.length) segments.push({ text: text.slice(cursor) })
+  return segments
+}

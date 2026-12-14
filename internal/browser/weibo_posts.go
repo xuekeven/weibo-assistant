@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -56,15 +57,22 @@ func FetchWeiboUserPosts(ctx context.Context, chatDebuggerURL, uid string, page 
 	}
 	for index := range posts {
 		if posts[index].IsLongText {
-			posts[index].Content, err = fetchWeiboLongText(ctx, client, posts[index].MblogID, uid)
+			content, err := fetchWeiboLongText(ctx, client, posts[index].MblogID, uid)
 			if err != nil {
-				return nil, fmt.Errorf("post %s long text: %w", posts[index].ID, err)
+				// A single post whose full text is unavailable (e.g. a deleted or
+				// restricted original post) must not discard the whole batch and
+				// block every newer post. Keep the summary text from the list API.
+				slog.Warn("Weibo long text unavailable; keeping summary text", "postID", posts[index].ID, "mblogID", posts[index].MblogID, "error", err)
+			} else {
+				posts[index].Content = content
 			}
 		}
 		if posts[index].RepostedIsLongText {
-			posts[index].RepostedContent, err = fetchWeiboLongText(ctx, client, posts[index].RepostedMblogID, uid)
+			content, err := fetchWeiboLongText(ctx, client, posts[index].RepostedMblogID, uid)
 			if err != nil {
-				return nil, fmt.Errorf("reposted post %s long text: %w", posts[index].ID, err)
+				slog.Warn("reposted Weibo long text unavailable; keeping summary text", "postID", posts[index].ID, "repostedMblogID", posts[index].RepostedMblogID, "error", err)
+			} else {
+				posts[index].RepostedContent = content
 			}
 		}
 	}

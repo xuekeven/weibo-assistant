@@ -28,20 +28,22 @@ type WeiboPostNotification struct {
 }
 
 type WatchedWeiboPost struct {
-	ID                 int64      `json:"id"`
-	WeiboPostID        string     `json:"weiboPostId"`
-	AuthorUID          string     `json:"authorUid"`
-	AuthorName         string     `json:"authorName"`
-	AvatarURL          string     `json:"avatarUrl"`
-	Content            string     `json:"content"`
-	PublishedAt        time.Time  `json:"publishedAt"`
-	NotificationSentAt *time.Time `json:"notificationSentAt,omitempty"`
-	IsRepost           bool       `json:"isRepost"`
-	RepostedAuthorName string     `json:"repostedAuthorName,omitempty"`
-	RepostedContent    string     `json:"repostedContent,omitempty"`
-	URL                string     `json:"url"`
-	AISummary          string     `json:"aiSummary,omitempty"`
-	AISummaryStatus    string     `json:"aiSummaryStatus"`
+	ID                  int64      `json:"id"`
+	WeiboPostID         string     `json:"weiboPostId"`
+	AuthorUID           string     `json:"authorUid"`
+	AuthorName          string     `json:"authorName"`
+	AvatarURL           string     `json:"avatarUrl"`
+	Content             string     `json:"content"`
+	ContentHTML         string     `json:"contentHtml,omitempty"`
+	PublishedAt         time.Time  `json:"publishedAt"`
+	NotificationSentAt  *time.Time `json:"notificationSentAt,omitempty"`
+	IsRepost            bool       `json:"isRepost"`
+	RepostedAuthorName  string     `json:"repostedAuthorName,omitempty"`
+	RepostedContent     string     `json:"repostedContent,omitempty"`
+	RepostedContentHTML string     `json:"repostedContentHtml,omitempty"`
+	URL                 string     `json:"url"`
+	AISummary           string     `json:"aiSummary,omitempty"`
+	AISummaryStatus     string     `json:"aiSummaryStatus"`
 }
 
 type WatchedWeiboAuthor struct {
@@ -193,7 +195,7 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 	rows, err := s.pool.Query(ctx, `
 		select p.id,p.weibo_post_id,p.author_uid,coalesce(p.author_name,''),
 		       split_part(coalesce(p.raw #>> '{user,avatar_hd}',p.raw #>> '{user,avatar_large}',''),'?',1),
-		       p.content,p.published_at,p.is_repost,coalesce(p.reposted_author_name,''),coalesce(p.reposted_content,''),
+		       p.content,coalesce(p.raw->>'text',''),p.published_at,p.is_repost,coalesce(p.reposted_author_name,''),coalesce(p.reposted_content,''),coalesce(p.raw->'retweeted_status'->>'text',''),
 		       n.sent_at,
 		       'https://weibo.com/'||p.author_uid||'/'||coalesce(nullif(p.mblog_id,''),p.weibo_post_id),
 		       coalesce(nullif(s.summary,''),nullif(n.ai_summary,''),''),
@@ -212,7 +214,7 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 	for rows.Next() {
 		var post WatchedWeiboPost
 		if err := rows.Scan(&post.ID, &post.WeiboPostID, &post.AuthorUID, &post.AuthorName, &post.AvatarURL,
-			&post.Content, &post.PublishedAt, &post.IsRepost, &post.RepostedAuthorName, &post.RepostedContent, &post.NotificationSentAt,
+			&post.Content, &post.ContentHTML, &post.PublishedAt, &post.IsRepost, &post.RepostedAuthorName, &post.RepostedContent, &post.RepostedContentHTML, &post.NotificationSentAt,
 			&post.URL, &post.AISummary, &post.AISummaryStatus); err != nil {
 			return nil, err
 		}

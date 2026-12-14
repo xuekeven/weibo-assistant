@@ -6,10 +6,12 @@ import HistoryCalendarDialog from './HistoryCalendarDialog.vue'
 import ScrollToLatestButton from './ScrollToLatestButton.vue'
 import { avatarDisplayURL, getWeiboPostBackfill, getWeiboPostPoll, listWatchedWeiboPostDays, listWatchedWeiboPosts, reanalyzeWatchedWeiboPost, startWeiboPostBackfill, startWeiboPostPoll, type WatchedWeiboAuthor, type WatchedWeiboPost, type WeiboPostBackfill } from '../api'
 import { avatarColor, initials } from '../utils/presentation'
+import { weiboContentSegments, type WeiboContentSegment } from '../utils/weiboContent'
 
 const emit = defineEmits<{ openSidebar: [] }>()
 const props = defineProps<{ author: WatchedWeiboAuthor }>()
 const headerExpanded = ref(false)
+const previewURL = ref('')
 const posts = ref<WatchedWeiboPost[]>([])
 const loading = ref(true)
 const refreshing = ref(false)
@@ -276,6 +278,40 @@ function summaryStatus(status: WatchedWeiboPost['aiSummaryStatus']) {
     completed: '暂无 AI 总结', not_requested: '未生成 AI 总结' })[status] || '暂无 AI 总结'
 }
 
+function mediaURL(value: string) {
+  try {
+    const url = new URL(value)
+    if (url.hostname === 'sinaimg.cn' || url.hostname.endsWith('.sinaimg.cn')) {
+      url.protocol = 'https:'
+      return avatarDisplayURL(url.toString())
+    }
+  } catch {
+    // Keep the original value for non-URL or unexpected input.
+  }
+  return value
+}
+
+function iconStyle(icon: string) {
+  const url = mediaURL(icon)
+  return { WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` }
+}
+
+function isImageLink(segment: WeiboContentSegment) {
+  if (segment.type !== 'link') return false
+  if (segment.text === '查看图片') return true
+  try {
+    return /\.(jpe?g|png|gif|webp|avif)$/i.test(new URL(segment.href).pathname)
+  } catch {
+    return false
+  }
+}
+
+function openContentLink(event: MouseEvent, segment: WeiboContentSegment) {
+  if (segment.type !== 'link' || !isImageLink(segment)) return
+  event.preventDefault()
+  previewURL.value = mediaURL(segment.href)
+}
+
 onMounted(() => {
   disposed = false
   void loadPosts()
@@ -341,10 +377,22 @@ onUnmounted(() => {
           <div class="watched-post-columns">
             <section class="watched-post-card watched-post-original">
               <h3>微博原文</h3>
-              <p class="watched-post-text">{{ post.content || '（这条微博没有文字正文）' }}</p>
+              <p class="watched-post-text">
+                <template v-for="(segment, index) in weiboContentSegments(post.contentHtml, post.content || '（这条微博没有文字正文）')" :key="index">
+                  <a v-if="segment.type === 'mention'" class="watched-post-mention" :href="segment.href" target="_blank" rel="noopener noreferrer">{{ segment.text }}</a>
+                  <a v-else-if="segment.type === 'link'" class="watched-post-url" :href="mediaURL(segment.href)" target="_blank" rel="noopener noreferrer" @click="openContentLink($event, segment)"><span v-if="segment.icon" class="watched-post-url-icon" :style="iconStyle(segment.icon)" aria-hidden="true"></span>{{ segment.text }}</a>
+                  <template v-else>{{ segment.text }}</template>
+                </template>
+              </p>
               <div v-if="post.isRepost" class="watched-post-repost">
-                <strong>转发自 @{{ post.repostedAuthorName || '原作者' }}</strong>
-                <p class="watched-post-text">{{ post.repostedContent || '（被转发内容没有文字正文）' }}</p>
+                <strong>转发自 <a v-if="post.repostedAuthorName" class="watched-post-mention" :href="`https://weibo.com/n/${post.repostedAuthorName}`" target="_blank" rel="noopener noreferrer">@{{ post.repostedAuthorName }}</a><span v-else>@原作者</span></strong>
+                <p class="watched-post-text">
+                  <template v-for="(segment, index) in weiboContentSegments(post.repostedContentHtml, post.repostedContent || '（被转发内容没有文字正文）')" :key="index">
+                    <a v-if="segment.type === 'mention'" class="watched-post-mention" :href="segment.href" target="_blank" rel="noopener noreferrer">{{ segment.text }}</a>
+                    <a v-else-if="segment.type === 'link'" class="watched-post-url" :href="mediaURL(segment.href)" target="_blank" rel="noopener noreferrer" @click="openContentLink($event, segment)"><span v-if="segment.icon" class="watched-post-url-icon" :style="iconStyle(segment.icon)" aria-hidden="true"></span>{{ segment.text }}</a>
+                    <template v-else>{{ segment.text }}</template>
+                  </template>
+                </p>
               </div>
             </section>
             <section class="watched-post-card watched-post-summary">
@@ -370,5 +418,11 @@ onUnmounted(() => {
     </div>
     <ScrollToLatestButton v-if="!followingLatest && posts.length" :label="newPostCount ? `${newPostCount} 条新微博 · 回到底部` : '回到底部'" @click="scrollToLatest" />
     <HistoryCalendarDialog v-if="historyOpen" :days="historyDays" title="选择微博日期" item-label="微博" @close="historyOpen = false" @select="selectHistoryDate" />
+    <Teleport to="body">
+      <div v-if="previewURL" class="image-preview" role="dialog" aria-modal="true" aria-label="图片预览" @click="previewURL = ''">
+        <button type="button" aria-label="关闭图片预览" @click="previewURL = ''">×</button>
+        <img :src="previewURL" alt="微博图片预览" referrerpolicy="no-referrer" @click.stop />
+      </div>
+    </Teleport>
   </section>
 </template>

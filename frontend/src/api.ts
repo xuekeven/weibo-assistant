@@ -46,11 +46,13 @@ export type WatchedWeiboPost = {
   authorName: string
   avatarUrl: string
   content: string
+  contentHtml?: string
   publishedAt: string
   notificationSentAt?: string
   isRepost: boolean
   repostedAuthorName?: string
   repostedContent?: string
+  repostedContentHtml?: string
   url: string
   aiSummary?: string
   aiSummaryStatus: 'pending' | 'processing' | 'retry' | 'completed' | 'failed' | 'not_requested'
