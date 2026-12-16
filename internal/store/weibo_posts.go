@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,23 +28,32 @@ type WeiboPostNotification struct {
 	SentParts, AttemptCount                                int
 }
 
+type WatchedWeiboURL struct {
+	ShortURL string `json:"shortUrl,omitempty"`
+	LongURL  string `json:"longUrl,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Icon     string `json:"icon,omitempty"`
+}
+
 type WatchedWeiboPost struct {
-	ID                  int64      `json:"id"`
-	WeiboPostID         string     `json:"weiboPostId"`
-	AuthorUID           string     `json:"authorUid"`
-	AuthorName          string     `json:"authorName"`
-	AvatarURL           string     `json:"avatarUrl"`
-	Content             string     `json:"content"`
-	ContentHTML         string     `json:"contentHtml,omitempty"`
-	PublishedAt         time.Time  `json:"publishedAt"`
-	NotificationSentAt  *time.Time `json:"notificationSentAt,omitempty"`
-	IsRepost            bool       `json:"isRepost"`
-	RepostedAuthorName  string     `json:"repostedAuthorName,omitempty"`
-	RepostedContent     string     `json:"repostedContent,omitempty"`
-	RepostedContentHTML string     `json:"repostedContentHtml,omitempty"`
-	URL                 string     `json:"url"`
-	AISummary           string     `json:"aiSummary,omitempty"`
-	AISummaryStatus     string     `json:"aiSummaryStatus"`
+	ID                  int64             `json:"id"`
+	WeiboPostID         string            `json:"weiboPostId"`
+	AuthorUID           string            `json:"authorUid"`
+	AuthorName          string            `json:"authorName"`
+	AvatarURL           string            `json:"avatarUrl"`
+	Content             string            `json:"content"`
+	ContentHTML         string            `json:"contentHtml,omitempty"`
+	PublishedAt         time.Time         `json:"publishedAt"`
+	NotificationSentAt  *time.Time        `json:"notificationSentAt,omitempty"`
+	IsRepost            bool              `json:"isRepost"`
+	RepostedAuthorName  string            `json:"repostedAuthorName,omitempty"`
+	RepostedContent     string            `json:"repostedContent,omitempty"`
+	RepostedContentHTML string            `json:"repostedContentHtml,omitempty"`
+	URLs                []WatchedWeiboURL `json:"urls,omitempty"`
+	RepostedURLs        []WatchedWeiboURL `json:"repostedUrls,omitempty"`
+	URL                 string            `json:"url"`
+	AISummary           string            `json:"aiSummary,omitempty"`
+	AISummaryStatus     string            `json:"aiSummaryStatus"`
 }
 
 type WatchedWeiboAuthor struct {
@@ -195,7 +205,7 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 	rows, err := s.pool.Query(ctx, `
 		select p.id,p.weibo_post_id,p.author_uid,coalesce(p.author_name,''),
 		       split_part(coalesce(p.raw #>> '{user,avatar_hd}',p.raw #>> '{user,avatar_large}',''),'?',1),
-		       p.content,coalesce(p.raw->>'text',''),p.published_at,p.is_repost,coalesce(p.reposted_author_name,''),coalesce(p.reposted_content,''),coalesce(p.raw->'retweeted_status'->>'text',''),
+		       p.content,coalesce(p.raw->>'text',''),coalesce(p.raw->'url_struct','[]'::jsonb)::text,p.published_at,p.is_repost,coalesce(p.reposted_author_name,''),coalesce(p.reposted_content,''),coalesce(p.raw->'retweeted_status'->>'text',''),coalesce(p.raw->'retweeted_status'->'url_struct','[]'::jsonb)::text,
 		       n.sent_at,
 		       'https://weibo.com/'||p.author_uid||'/'||coalesce(nullif(p.mblog_id,''),p.weibo_post_id),
 		       coalesce(nullif(s.summary,''),nullif(n.ai_summary,''),''),
@@ -213,14 +223,43 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 	posts := make([]WatchedWeiboPost, 0)
 	for rows.Next() {
 		var post WatchedWeiboPost
+		var urlsJSON, repostedURLsJSON string
 		if err := rows.Scan(&post.ID, &post.WeiboPostID, &post.AuthorUID, &post.AuthorName, &post.AvatarURL,
-			&post.Content, &post.ContentHTML, &post.PublishedAt, &post.IsRepost, &post.RepostedAuthorName, &post.RepostedContent, &post.RepostedContentHTML, &post.NotificationSentAt,
+			&post.Content, &post.ContentHTML, &urlsJSON, &post.PublishedAt, &post.IsRepost, &post.RepostedAuthorName, &post.RepostedContent, &post.RepostedContentHTML, &repostedURLsJSON, &post.NotificationSentAt,
 			&post.URL, &post.AISummary, &post.AISummaryStatus); err != nil {
 			return nil, err
 		}
+		post.URLs = parseWatchedWeiboURLs(urlsJSON)
+		post.RepostedURLs = parseWatchedWeiboURLs(repostedURLsJSON)
 		posts = append(posts, post)
 	}
 	return posts, rows.Err()
+}
+
+type rawWeiboURL struct {
+	ShortURL string `json:"short_url"`
+	LongURL  string `json:"long_url"`
+	Title    string `json:"url_title"`
+	Icon     string `json:"url_type_pic"`
+}
+
+func parseWatchedWeiboURLs(source string) []WatchedWeiboURL {
+	trimmed := strings.TrimSpace(source)
+	if trimmed == "" || trimmed == "[]" {
+		return nil
+	}
+	var values []rawWeiboURL
+	if err := json.Unmarshal([]byte(trimmed), &values); err != nil {
+		return nil
+	}
+	result := make([]WatchedWeiboURL, 0, len(values))
+	for _, value := range values {
+		if value.ShortURL == "" && value.LongURL == "" {
+			continue
+		}
+		result = append(result, WatchedWeiboURL{ShortURL: value.ShortURL, LongURL: value.LongURL, Title: value.Title, Icon: value.Icon})
+	}
+	return result
 }
 
 // Store a complete fetched batch atomically. The first successful batch for a
@@ -238,17 +277,27 @@ func (s *Store) SaveWeiboPostBatch(ctx context.Context, uid string, posts []Weib
 	inserted := 0
 	for _, post := range posts {
 		var id int64
+		var isNew bool
 		err := tx.QueryRow(ctx, `
 			insert into weibo_posts (weibo_post_id,mblog_id,author_uid,author_name,content,published_at,is_repost,reposted_post_id,reposted_author_uid,reposted_author_name,reposted_content,raw)
 			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-			on conflict (weibo_post_id) do nothing returning id`,
+			on conflict (weibo_post_id) do update set
+				mblog_id=excluded.mblog_id,author_name=excluded.author_name,content=excluded.content,published_at=excluded.published_at,
+				is_repost=excluded.is_repost,reposted_post_id=excluded.reposted_post_id,reposted_author_uid=excluded.reposted_author_uid,
+				reposted_author_name=excluded.reposted_author_name,reposted_content=excluded.reposted_content,raw=excluded.raw
+			where weibo_posts.content is distinct from excluded.content
+			   or weibo_posts.reposted_content is distinct from excluded.reposted_content
+			returning id,(xmax = 0)`,
 			post.PostID, post.MblogID, post.AuthorUID, post.AuthorName, post.Content, post.PublishedAt,
-			post.IsRepost, post.RepostedPostID, post.RepostedAuthorUID, post.RepostedAuthorName, post.RepostedContent, post.Raw).Scan(&id)
+			post.IsRepost, post.RepostedPostID, post.RepostedAuthorUID, post.RepostedAuthorName, post.RepostedContent, post.Raw).Scan(&id, &isNew)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return 0, err
+		}
+		if !isNew {
+			continue
 		}
 		inserted++
 		if initialized && notify {

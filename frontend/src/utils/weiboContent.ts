@@ -3,6 +3,13 @@ export type WeiboContentSegment =
   | { type: 'mention'; text: string; href: string }
   | { type: 'link'; text: string; href: string; icon?: string }
 
+export type WeiboContentURL = {
+  shortUrl?: string
+  longUrl?: string
+  title?: string
+  icon?: string
+}
+
 const tokenPattern = /<a\b([^>]*)>([\s\S]*?)<\/a>|<br\s*\/?>|<img\b([^>]*)>/gi
 const tagPattern = /<[^>]+>/g
 const iconClassPattern = /\bclass\s*=\s*["']?icon-link\b/i
@@ -16,11 +23,11 @@ const trailingURLPunctuation = /[.,;:!?)]+$/
  * When the HTML is only a truncated preview (long post with an expand marker),
  * the full plain text is used instead so no expand control is needed.
  */
-export function weiboContentSegments(html?: string, fallbackText = ''): WeiboContentSegment[] {
+export function weiboContentSegments(html?: string, fallbackText = '', urls: WeiboContentURL[] = []): WeiboContentSegment[] {
   let source = (html || '').trim()
-  if (!source) return plainSegments(fallbackText)
+  if (!source) return plainSegments(fallbackText, urls)
   if (expandPattern.test(source)) {
-    if (fallbackText.trim()) return plainSegments(fallbackText)
+    if (fallbackText.trim()) return plainSegments(fallbackText, urls)
     source = source.replace(expandPattern, '')
   }
   const segments: WeiboContentSegment[] = []
@@ -43,7 +50,7 @@ export function weiboContentSegments(html?: string, fallbackText = ''): WeiboCon
       if (href && isMention(href, label)) {
         segments.push({ type: 'mention', text: label.startsWith('@') ? label : `@${label}`, href })
       } else if (href) {
-        const icon = iconClassPattern.test(inner) ? resolveHref(extractAttribute(inner, 'src')) : ''
+        const icon = iconClassPattern.test(inner) ? normalizeIconURL(resolveHref(extractAttribute(inner, 'src'))) : ''
         segments.push(icon ? { type: 'link', text: label, href, icon } : { type: 'link', text: label, href })
       } else {
         pushText(label)
@@ -60,9 +67,16 @@ export function weiboContentSegments(html?: string, fallbackText = ''): WeiboCon
   return segments
 }
 
-function plainSegments(content: string): WeiboContentSegment[] {
+function plainSegments(content: string, urls: WeiboContentURL[] = []): WeiboContentSegment[] {
   const text = content || ''
   const segments: WeiboContentSegment[] = []
+  const urlInfo = new Map<string, WeiboContentURL>()
+  for (const entry of urls) {
+    for (const value of [entry.shortUrl, entry.longUrl]) {
+      const key = normalizeURL(value)
+      if (key) urlInfo.set(key, entry)
+    }
+  }
   let cursor = 0
   const pushText = (value: string) => {
     if (!value) return
@@ -76,7 +90,10 @@ function plainSegments(content: string): WeiboContentSegment[] {
     if (match[1]) {
       const url = match[0].replace(trailingURLPunctuation, '')
       if (url) {
-        segments.push({ type: 'link', text: url, href: url })
+        const info = urlInfo.get(normalizeURL(url))
+        const href = info?.longUrl || info?.shortUrl || url
+        const text = info?.title || url
+        segments.push(info?.icon ? { type: 'link', text, href, icon: normalizeIconURL(info.icon) } : { type: 'link', text, href })
         cursor = start + url.length
         continue
       }
@@ -87,6 +104,18 @@ function plainSegments(content: string): WeiboContentSegment[] {
   }
   if (cursor < text.length) pushText(text.slice(cursor))
   return segments
+}
+
+// Weibo's url_struct points at color card icons that no longer exist; the
+// client uses the "_default" variants. Keep other icon URLs untouched.
+function normalizeIconURL(value?: string) {
+  const icon = (value || '').trim()
+  if (!icon || /_default\.(png|webp|jpe?g)$/i.test(icon)) return icon
+  return icon.replace(/\/timeline_card_small_(weibo|photo|video|web|article)\.(png|webp|jpe?g)$/i, '/timeline_card_small_$1_default.$2')
+}
+
+function normalizeURL(value?: string) {
+  return (value || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
 }
 
 function innerText(inner: string) {

@@ -46,3 +46,18 @@ test('truncated long posts use the full text instead of an expand control', () =
     { type: 'link', text: 'http://t.cn/abc', href: 'http://t.cn/abc' }
   ])
 })
+
+test('long post links use the native label and icon from url metadata', () => {
+  const html = '底层原理我以前讲过（<a href="https://weibo.com/1/P1"><img class="icon-link" src="https://h5.sinaimg.cn/1.png"/>微博正文</a>）。…<span class="expand">展开</span>'
+  const urls = [
+    { shortUrl: 'http://t.cn/A6rro2Q1', longUrl: 'https://weibo.com/1401527553/PnwChzVdW', title: '微博正文', icon: 'https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_weibo.png' },
+    { shortUrl: 'http://t.cn/A6rBk5L2', longUrl: 'https://weibo.com/1401527553/MyTXRaR01', title: '微博正文', icon: 'https://h5.sinaimg.cn/2.png' }
+  ]
+  assert.deepEqual(weiboContentSegments(html, '底层原理我以前讲过（http://t.cn/A6rro2Q1 http://t.cn/A6rBk5L2）。', urls), [
+    { type: 'text', text: '底层原理我以前讲过（' },
+    { type: 'link', text: '微博正文', href: 'https://weibo.com/1401527553/PnwChzVdW', icon: 'https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_weibo_default.png' },
+    { type: 'text', text: ' ' },
+    { type: 'link', text: '微博正文', href: 'https://weibo.com/1401527553/MyTXRaR01', icon: 'https://h5.sinaimg.cn/2.png' },
+    { type: 'text', text: '）。' }
+  ])
+})

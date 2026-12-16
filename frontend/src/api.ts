@@ -39,6 +39,13 @@ export type Group = {
   updatedAt: string
 }
 
+export type WatchedWeiboURL = {
+  shortUrl?: string
+  longUrl?: string
+  title?: string
+  icon?: string
+}
+
 export type WatchedWeiboPost = {
   id: number
   weiboPostId: string
@@ -53,6 +60,8 @@ export type WatchedWeiboPost = {
   repostedAuthorName?: string
   repostedContent?: string
   repostedContentHtml?: string
+  urls?: WatchedWeiboURL[]
+  repostedUrls?: WatchedWeiboURL[]
   url: string
   aiSummary?: string
   aiSummaryStatus: 'pending' | 'processing' | 'retry' | 'completed' | 'failed' | 'not_requested'

@@ -378,7 +378,7 @@ onUnmounted(() => {
             <section class="watched-post-card watched-post-original">
               <h3>微博原文</h3>
               <p class="watched-post-text">
-                <template v-for="(segment, index) in weiboContentSegments(post.contentHtml, post.content || '（这条微博没有文字正文）')" :key="index">
+                <template v-for="(segment, index) in weiboContentSegments(post.contentHtml, post.content || '（这条微博没有文字正文）', post.urls)" :key="index">
                   <a v-if="segment.type === 'mention'" class="watched-post-mention" :href="segment.href" target="_blank" rel="noopener noreferrer">{{ segment.text }}</a>
                   <a v-else-if="segment.type === 'link'" class="watched-post-url" :href="mediaURL(segment.href)" target="_blank" rel="noopener noreferrer" @click="openContentLink($event, segment)"><span v-if="segment.icon" class="watched-post-url-icon" :style="iconStyle(segment.icon)" aria-hidden="true"></span>{{ segment.text }}</a>
                   <template v-else>{{ segment.text }}</template>
@@ -387,7 +387,7 @@ onUnmounted(() => {
               <div v-if="post.isRepost" class="watched-post-repost">
                 <strong>转发自 <a v-if="post.repostedAuthorName" class="watched-post-mention" :href="`https://weibo.com/n/${post.repostedAuthorName}`" target="_blank" rel="noopener noreferrer">@{{ post.repostedAuthorName }}</a><span v-else>@原作者</span></strong>
                 <p class="watched-post-text">
-                  <template v-for="(segment, index) in weiboContentSegments(post.repostedContentHtml, post.repostedContent || '（被转发内容没有文字正文）')" :key="index">
+                  <template v-for="(segment, index) in weiboContentSegments(post.repostedContentHtml, post.repostedContent || '（被转发内容没有文字正文）', post.repostedUrls)" :key="index">
                     <a v-if="segment.type === 'mention'" class="watched-post-mention" :href="segment.href" target="_blank" rel="noopener noreferrer">{{ segment.text }}</a>
                     <a v-else-if="segment.type === 'link'" class="watched-post-url" :href="mediaURL(segment.href)" target="_blank" rel="noopener noreferrer" @click="openContentLink($event, segment)"><span v-if="segment.icon" class="watched-post-url-icon" :style="iconStyle(segment.icon)" aria-hidden="true"></span>{{ segment.text }}</a>
                     <template v-else>{{ segment.text }}</template>
