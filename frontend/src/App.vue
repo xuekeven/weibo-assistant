@@ -17,6 +17,7 @@ import { useRealtimeConnection } from './composables/useRealtimeConnection'
 import { formatTime } from './utils/presentation'
 import { shouldAdvanceGroupPreview } from './utils/groupPreview'
 import { createLatestRequestGate } from './utils/requestGate'
+import { appRouteURL, parseAppRoute, type AppRoute } from './utils/appRoute'
 import {
   createHistorySync,
   createNotificationRule,
@@ -63,6 +64,24 @@ const ManagementCenter = defineAsyncComponent(() => import('./components/Managem
 const MessageDetail = defineAsyncComponent(() => import('./components/MessageDetail.vue'))
 const RuleDialog = defineAsyncComponent(() => import('./components/RuleDialog.vue'))
 
+function groupRouteID(group: Group) {
+  return group.weiboGroupId || String(group.id)
+}
+
+function findGroupByRouteID(value: string) {
+  return groups.value.find((group) => groupRouteID(group) === value)
+}
+
+function syncRouteURL(route: AppRoute, replace = false) {
+  const url = appRouteURL(route, import.meta.env.BASE_URL)
+  if (`${window.location.pathname}${window.location.search}` === url) return
+  if (replace) window.history.replaceState(route, '', url)
+  else window.history.pushState(route, '', url)
+}
+
+const initialRoute = parseAppRoute(window.location.pathname, import.meta.env.BASE_URL)
+const initialGroupRouteId = initialRoute?.view === 'group' ? initialRoute.groupId : ''
+
 const groups = ref<Group[]>([])
 const watchedAuthors = ref<WatchedWeiboAuthor[]>([])
 const messages = ref<Message[]>([])
@@ -75,8 +94,8 @@ const dailyMessageStats = ref<DailyMessageStats>({ today: 0, yesterday: 0 })
 const users = ref<User[]>([])
 const monitor = ref<MonitorStatus | null>(null)
 const selectedGroupId = ref<number | null>(null)
-const activeView = ref<'group' | 'posts'>('group')
-const selectedAuthorUid = ref('')
+const activeView = ref<'group' | 'posts'>(initialRoute?.view === 'posts' ? 'posts' : 'group')
+const selectedAuthorUid = ref(initialRoute?.view === 'posts' ? initialRoute.uid : '')
 const groupQuery = ref('')
 const query = ref('')
 const selectedSenderIds = ref<string[]>([])
@@ -435,8 +454,23 @@ async function runRefresh() {
     weiboChatUrl: configResult.weiboChatUrl || ''
   }
 
-  if (!selectedGroupId.value && visibleGroups.value.length > 0) {
-    selectedGroupId.value = visibleGroups.value[0].id
+  if (activeView.value === 'posts' && !watchedAuthors.value.some((author) => author.uid === selectedAuthorUid.value)) {
+    activeView.value = 'group'
+    selectedAuthorUid.value = ''
+    selectedGroupId.value = null
+  }
+  if (activeView.value === 'group') {
+    let selectedGroup = selectedGroupId.value !== null
+      ? groups.value.find((group) => String(group.id) === String(selectedGroupId.value))
+      : undefined
+    if (!selectedGroup && initialGroupRouteId) selectedGroup = findGroupByRouteID(initialGroupRouteId)
+    if (!selectedGroup) selectedGroup = visibleGroups.value[0]
+    if (selectedGroup) {
+      selectedGroupId.value = selectedGroup.id
+      syncRouteURL({ view: 'group', groupId: groupRouteID(selectedGroup) }, true)
+    } else {
+      selectedGroupId.value = null
+    }
   }
   if (selectedGroupId.value) {
     if (locatingMessageId.value !== null || locatedContextMessageId.value !== null) {
@@ -596,7 +630,7 @@ async function clearFilter(key: string) {
   await applyFilters()
 }
 
-async function selectGroup(group: Group) {
+async function selectGroup(group: Group, updateURL = true) {
   activeView.value = 'group'
   historyDayRequests.invalidate()
   historyCalendarRequests.invalidate()
@@ -611,6 +645,7 @@ async function selectGroup(group: Group) {
   unreadByGroup.value[group.id] = 0
   newMessageCount.value = 0
   updateDocumentTitle()
+  if (updateURL) syncRouteURL({ view: 'group', groupId: groupRouteID(group) })
   mobileSidebarOpen.value = false
   autoFollowMessages.value = true
   lastAutoHistoryBoundary = ''
@@ -623,10 +658,11 @@ async function selectGroup(group: Group) {
   }
 }
 
-function selectWatchedAuthor(author: WatchedWeiboAuthor) {
+function selectWatchedAuthor(author: WatchedWeiboAuthor, updateURL = true) {
   selectedAuthorUid.value = author.uid
   activeView.value = 'posts'
   mobileSidebarOpen.value = false
+  if (updateURL) syncRouteURL({ view: 'posts', uid: author.uid })
 }
 
 function loadHistoryDays(groupID: number, refresh = false): Promise<string[]> {
@@ -1458,6 +1494,21 @@ watch(query, () => {
   }, 300)
 })
 
+function applyRouteFromLocation() {
+  const route = parseAppRoute(window.location.pathname, import.meta.env.BASE_URL)
+  if (!route) {
+    if (visibleGroups.value.length > 0) void selectGroup(visibleGroups.value[0], false)
+    return
+  }
+  if (route.view === 'posts') {
+    const author = watchedAuthors.value.find((item) => item.uid === route.uid)
+    if (author) selectWatchedAuthor(author, false)
+    return
+  }
+  const group = findGroupByRouteID(route.groupId)
+  if (group) void selectGroup(group, false)
+}
+
 onMounted(() => {
   clockTimer = window.setInterval(() => {
     const previousDay = currentTime.value.toDateString()
@@ -1467,6 +1518,7 @@ onMounted(() => {
       void refreshDailyMessageStats().catch((err) => console.warn('refresh daily message stats after midnight failed', err))
     }
   }, 1000)
+  window.addEventListener('popstate', applyRouteFromLocation)
   refreshAll()
   connectRealtime()
 })
@@ -1477,6 +1529,7 @@ onUnmounted(() => {
   historyRequests.invalidate()
   detailRequests.invalidate()
   cancelMessageLocation()
+  window.removeEventListener('popstate', applyRouteFromLocation)
   if (clockTimer) window.clearInterval(clockTimer)
   window.clearTimeout(keywordSearchTimer)
   releaseLoginQRCode()

@@ -221,11 +221,17 @@ func runWeiboPostSummaryWorker(ctx context.Context, st *store.Store) {
 func deliverWeiboPostNotification(ctx context.Context, st *store.Store, client *notifier.WeworkClient, job store.WeiboPostNotification) error {
 	message := job.MessageText
 	if message == "" {
-		aiCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		const summaryFallbackAttempt = 2
+		aiCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		summary, err := summarizeWeiboPost(aiCtx, job)
 		cancel()
 		if err != nil {
-			return err
+			if job.AttemptCount < summaryFallbackAttempt {
+				return err
+			}
+			slog.Warn("watched Weibo post AI summary unavailable; sending notification without analysis",
+				"postID", job.WeiboPostID, "attempt", job.AttemptCount, "error", err)
+			summary = "（AI 分析暂不可用，本条先发送微博原文；稍后可在「关注的人」页面重新分析。）"
 		}
 		message, err = renderNotificationTemplate("weibo_post_message.txt", notificationTemplateData{
 			Author: firstText(job.AuthorName, job.AuthorUID), Original: weiboPostOriginal(job),

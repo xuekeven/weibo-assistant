@@ -201,7 +201,11 @@ func (s *Store) FailWeiboPostBackfill(ctx context.Context, uid string, failure e
 	return err
 }
 
-func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limit int) ([]WatchedWeiboPost, error) {
+func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limit int, beforePublishedAt *time.Time, beforeID int64) ([]WatchedWeiboPost, error) {
+	cursorTime := time.Time{}
+	if beforePublishedAt != nil {
+		cursorTime = *beforePublishedAt
+	}
 	rows, err := s.pool.Query(ctx, `
 		select p.id,p.weibo_post_id,p.author_uid,coalesce(p.author_name,''),
 		       split_part(coalesce(p.raw #>> '{user,avatar_hd}',p.raw #>> '{user,avatar_large}',''),'?',1),
@@ -215,7 +219,8 @@ func (s *Store) ListWatchedWeiboPosts(ctx context.Context, uid, day string, limi
 		left join weibo_post_notifications n on n.post_id=p.id
 		left join weibo_post_summaries s on s.post_id=p.id
 		where p.author_uid=$1 and ($2='' or (p.published_at at time zone 'Asia/Shanghai')::date=$2::date)
-		order by p.published_at desc,p.id desc limit $3`, uid, day, limit)
+		  and ($4=false or (p.published_at,p.id) < ($5,$6))
+		order by p.published_at desc,p.id desc limit $3`, uid, day, limit, beforePublishedAt != nil, cursorTime, beforeID)
 	if err != nil {
 		return nil, err
 	}

@@ -9,11 +9,15 @@ import { avatarColor, initials } from '../utils/presentation'
 import { weiboContentSegments, type WeiboContentSegment } from '../utils/weiboContent'
 
 const emit = defineEmits<{ openSidebar: [] }>()
+const PAGE_SIZE = 20
+
 const props = defineProps<{ author: WatchedWeiboAuthor }>()
 const headerExpanded = ref(false)
 const previewURL = ref('')
 const posts = ref<WatchedWeiboPost[]>([])
 const loading = ref(true)
+const loadingOlder = ref(false)
+const hasMore = ref(true)
 const refreshing = ref(false)
 const polling = ref(false)
 const error = ref('')
@@ -96,6 +100,7 @@ function updateScrollPosition() {
   if (!element) return
   followingLatest.value = nearBottom(element)
   if (followingLatest.value) newPostCount.value = 0
+  if (!followingLatest.value && element.scrollTop <= 80) void loadOlderPosts()
 }
 
 function scrollToLatest() {
@@ -115,13 +120,19 @@ async function loadPosts(showSpinner = false, queueIfBusy = false) {
   refreshing.value = showSpinner
   const requestedDate = historyDate.value
   try {
-    const result = await listWatchedWeiboPosts(props.author.uid, requestedDate)
+    const result = await listWatchedWeiboPosts(props.author.uid, requestedDate, {}, PAGE_SIZE)
     if (requestedDate !== historyDate.value) return
     const element = scrollRef.value
     const follow = posts.value.length === 0 || !element || nearBottom(element)
     const anchor = element && !follow ? firstVisiblePost(element) : null
     const previousNewest = posts.value.at(-1)?.id
-    const updated = (result.items || []).slice().reverse()
+    const latest = (result.items || []).slice().reverse()
+    const latestIDs = new Set(latest.map((post) => post.id))
+    const retained = posts.value.filter((post) => !latestIDs.has(post.id))
+    const updated = retained.length > 0
+      ? [...retained, ...latest].sort(comparePosts)
+      : latest
+    if (retained.length === 0) hasMore.value = result.hasMore ?? false
     if (!follow && previousNewest !== undefined) {
       const previousIndex = updated.findIndex((post) => post.id === previousNewest)
       if (previousIndex >= 0) newPostCount.value += updated.length - previousIndex - 1
@@ -158,6 +169,40 @@ async function loadPosts(showSpinner = false, queueIfBusy = false) {
   }
 }
 
+function comparePosts(a: WatchedWeiboPost, b: WatchedWeiboPost) {
+  const diff = new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime()
+  return diff !== 0 ? diff : a.id - b.id
+}
+
+async function loadOlderPosts() {
+  if (loadingOlder.value || !hasMore.value || posts.value.length === 0) return
+  const oldest = posts.value[0]
+  const element = scrollRef.value
+  const requestedDate = historyDate.value
+  const previousHeight = element?.scrollHeight ?? 0
+  loadingOlder.value = true
+  try {
+    const result = await listWatchedWeiboPosts(props.author.uid, requestedDate, {
+      beforePublishedAt: oldest.publishedAt,
+      beforeId: oldest.id
+    }, PAGE_SIZE)
+    if (requestedDate !== historyDate.value) return
+    const older = (result.items || []).slice().reverse()
+    if (older.length > 0) {
+      const known = new Set(posts.value.map((post) => post.id))
+      posts.value = [...older.filter((post) => !known.has(post.id)), ...posts.value]
+    }
+    hasMore.value = result.hasMore ?? older.length === PAGE_SIZE
+    error.value = ''
+    await nextTick()
+    if (element) element.scrollTop += element.scrollHeight - previousHeight
+  } catch (cause) {
+    if (requestedDate === historyDate.value) error.value = cause instanceof Error ? cause.message : '获取更早微博失败'
+  } finally {
+    loadingOlder.value = false
+  }
+}
+
 async function openHistory() {
   try {
     const result = await listWatchedWeiboPostDays(props.author.uid)
@@ -172,6 +217,7 @@ async function selectHistoryDate(date: string) {
   historyOpen.value = false
   historyDate.value = date
   posts.value = []
+  hasMore.value = true
   loading.value = true
   await loadPosts(false, true)
 }
@@ -179,6 +225,7 @@ async function selectHistoryDate(date: string) {
 async function returnToLatest() {
   historyDate.value = ''
   posts.value = []
+  hasMore.value = true
   loading.value = true
   await loadPosts(false, true)
 }

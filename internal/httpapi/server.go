@@ -160,13 +160,48 @@ func (s *Server) handleListWatchedWeiboPosts(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, errors.New("invalid date"))
 		return
 	}
-	posts, err := s.store.ListWatchedWeiboPosts(r.Context(), uid, day, 100)
+	limit := 20
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > 100 {
+			writeError(w, http.StatusBadRequest, errors.New("invalid limit"))
+			return
+		}
+		limit = parsed
+	}
+	var beforePublishedAt *time.Time
+	var beforeID int64
+	beforeTimeRaw := strings.TrimSpace(r.URL.Query().Get("beforePublishedAt"))
+	beforeIDRaw := strings.TrimSpace(r.URL.Query().Get("beforeId"))
+	if beforeTimeRaw != "" || beforeIDRaw != "" {
+		if beforeTimeRaw == "" || beforeIDRaw == "" {
+			writeError(w, http.StatusBadRequest, errors.New("invalid cursor"))
+			return
+		}
+		parsedTime, err := time.Parse(time.RFC3339, beforeTimeRaw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, errors.New("invalid cursor time"))
+			return
+		}
+		parsedID, err := strconv.ParseInt(beforeIDRaw, 10, 64)
+		if err != nil || parsedID <= 0 {
+			writeError(w, http.StatusBadRequest, errors.New("invalid cursor id"))
+			return
+		}
+		beforePublishedAt = &parsedTime
+		beforeID = parsedID
+	}
+	posts, err := s.store.ListWatchedWeiboPosts(r.Context(), uid, day, limit+1, beforePublishedAt, beforeID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	hasMore := len(posts) > limit
+	if hasMore {
+		posts = posts[:limit]
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"items": posts})
+	writeJSON(w, http.StatusOK, map[string]any{"items": posts, "hasMore": hasMore})
 }
 
 func (s *Server) handleGetWeiboPostPoll(w http.ResponseWriter, r *http.Request) {

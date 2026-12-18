@@ -104,10 +104,19 @@ export function listWatchedWeiboAuthors() {
   return request<{ items: WatchedWeiboAuthor[] }>('/api/weibo-posts/authors')
 }
 
-export function listWatchedWeiboPosts(authorUid: string, date = '') {
-  const query = new URLSearchParams({ authorUid })
+export function listWatchedWeiboPosts(
+  authorUid: string,
+  date = '',
+  cursor: { beforePublishedAt?: string; beforeId?: number } = {},
+  limit = 20
+) {
+  const query = new URLSearchParams({ authorUid, limit: String(limit) })
   if (date) query.set('date', date)
-  return request<{ items: WatchedWeiboPost[] }>(`/api/weibo-posts?${query}`)
+  if (cursor.beforePublishedAt && cursor.beforeId) {
+    query.set('beforePublishedAt', cursor.beforePublishedAt)
+    query.set('beforeId', String(cursor.beforeId))
+  }
+  return request<{ items: WatchedWeiboPost[]; hasMore: boolean }>(`/api/weibo-posts?${query}`)
 }
 
 export function reanalyzeWatchedWeiboPost(postId: number, authorUid: string) {

@@ -146,12 +146,15 @@ func RunMonitor(ctx context.Context, cfg config.Config) error {
 			defer close(watchDone)
 			pollDone := make(chan struct{})
 			backfillDone := make(chan struct{})
+			summaryDone := make(chan struct{})
 			go func() { defer close(pollDone); runWeiboPostPoller(watchCtx, cfg, st, historyTarget) }()
 			go func() { defer close(backfillDone); runWeiboPostBackfillWorker(watchCtx, st, historyTarget) }()
+			go func() { defer close(summaryDone); runWeiboPostSummaryWorker(watchCtx, st) }()
 			runWeiboPostNotificationWorker(watchCtx, cfg, st, notifier.NewWeworkClient(
 				cfg.WeworkRelayURL, cfg.WeworkRelayAPIKey, cfg.WeworkRelayApp, cfg.WeworkRelayToUser))
 			<-pollDone
 			<-backfillDone
+			<-summaryDone
 		}()
 		defer func() { cancelWatch(); <-watchDone }()
 	}
